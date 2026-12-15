@@ -1,0 +1,96 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('Layout responsivo (mobile)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
+    await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
+  });
+
+  test('não gera rolagem horizontal na página e mostra dica da tabela', async ({ page }) => {
+    const metrics = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      tableScrollWidth: document.querySelector<HTMLElement>('.cds--data-table-content')?.scrollWidth ?? 0,
+      tableClientWidth: document.querySelector<HTMLElement>('.cds--data-table-content')?.clientWidth ?? 0,
+    }));
+    expect(metrics.scrollWidth).toBe(metrics.innerWidth);
+    expect(metrics.tableScrollWidth).toBeGreaterThan(metrics.tableClientWidth);
+
+    await expect(page.locator('.erb-table-hint')).toBeVisible();
+    await expect(page.locator('.erb-stat__value')).toHaveText(['22', '14', '3', '2']);
+    await expect(page.locator('.erb-page__title')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Nova ERB' })).toBeVisible();
+
+    // A tabela pode ser rolada horizontalmente até a coluna de ações.
+    await page.evaluate(() => {
+      const content = document.querySelector<HTMLElement>('.cds--data-table-content');
+      if (content) {
+        content.scrollIntoView({ block: 'center' });
+        content.scrollLeft = content.scrollWidth;
+      }
+    });
+    await expect(page.locator('.erb-table-hint')).not.toBeInViewport();
+    const contentBox = await page.locator('.cds--data-table-content').boundingBox();
+    const deleteButton = page.locator('.erb-row-action--danger').first();
+    await expect(deleteButton).toBeInViewport();
+    const deleteBox = await deleteButton.boundingBox();
+    expect(contentBox).not.toBeNull();
+    expect(deleteBox).not.toBeNull();
+    expect((deleteBox?.x ?? 0) + (deleteBox?.width ?? 0)).toBeLessThanOrEqual((contentBox?.x ?? 0) + (contentBox?.width ?? 0) + 1);
+  });
+
+  test('modal de cadastro ocupa a tela e pode ser fechado', async ({ page }) => {
+    const viewport = page.viewportSize();
+    await page.getByRole('button', { name: 'Nova ERB' }).click();
+    await expect(page.locator('#erb-form-modal')).toBeVisible();
+
+    const box = await page.locator('#erb-form-modal .cds--modal-container').boundingBox();
+    expect(box).not.toBeNull();
+    expect(Math.round(box?.x ?? -1)).toBe(0);
+    expect(Math.round(box?.width ?? 0)).toBe(viewport?.width);
+    expect(Math.round(box?.height ?? 0)).toBe(viewport?.height);
+
+    const overflow = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(overflow.scrollWidth).toBe(overflow.innerWidth);
+
+    // Validação e rolagem interna do formulário funcionam em tela pequena.
+    await page.locator('#erb-form-modal').getByRole('button', { name: 'Cadastrar ERB' }).click();
+    await expect(page.locator('.erb-form .cds--inline-notification')).toBeVisible();
+    await page.locator('#erb-observacoes').scrollIntoViewIfNeeded();
+    await expect(page.locator('#erb-observacoes')).toBeVisible();
+
+    await page.locator('#erb-form-modal').getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.locator('#erb-form-modal')).toHaveCount(0);
+    await expect(page.locator('.erb-stat__value').first()).toHaveText('22');
+  });
+
+  test('detalhes e exclusão funcionam em tela pequena', async ({ page }) => {
+    await page.locator('.erb-name-link').first().click();
+    await expect(page.locator('#erb-details-modal')).toBeVisible();
+    await expect(page.locator('.erb-details__title')).toHaveText('ERB Triângulo');
+
+    const detailsBox = await page.locator('#erb-details-modal .cds--modal-container').boundingBox();
+    const viewport = page.viewportSize();
+    expect(detailsBox).not.toBeNull();
+    expect(Math.round(detailsBox?.x ?? -1)).toBe(0);
+    expect(Math.round(detailsBox?.width ?? 0)).toBe(viewport?.width);
+
+    await page.locator('#erb-details-modal').getByRole('button', { name: 'Fechar detalhes' }).click();
+    await expect(page.locator('#erb-details-modal')).toHaveCount(0);
+
+    await page.evaluate(() => {
+      const content = document.querySelector<HTMLElement>('.cds--data-table-content');
+      if (content) content.scrollLeft = content.scrollWidth;
+    });
+    await page.locator('.erb-row-action--danger').first().click();
+    await expect(page.locator('#erb-delete-modal')).toBeVisible();
+    await page.locator('#erb-delete-modal .cds--btn--danger').click();
+    await expect(page.locator('#erb-delete-modal')).toHaveCount(0);
+    await expect(page.locator('.erb-stat__value').first()).toHaveText('21');
+  });
+});

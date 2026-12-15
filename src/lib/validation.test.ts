@@ -1,0 +1,252 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createEmptyFormValues,
+  formatCepInput,
+  isValidDateOnly,
+  parseDecimalInput,
+  recordToFormValues,
+  validateErbForm,
+} from './validation';
+import type { ErbFormValues, ErbRecord } from '../types';
+
+function validForm(overrides: Partial<ErbFormValues> = {}): ErbFormValues {
+  return {
+    ...createEmptyFormValues(),
+    nome: 'ERB Paulista',
+    operadora: 'Vivo',
+    tecnologia: '5G NR',
+    status: 'Ativa',
+    logradouro: 'Avenida Paulista',
+    numero: '1578',
+    cidade: 'São Paulo',
+    uf: 'SP',
+    cep: '01310100',
+    latitude: '-23,5614',
+    longitude: '-46,6559',
+    tipoEstrutura: 'Rooftop',
+    altura: '42.5',
+    bandas: '700 MHz, 2,1 GHz',
+    dataAtivacao: '2024-03-15',
+    observacoes: 'Linha 1\nLinha 2',
+    ...overrides,
+  };
+}
+
+describe('parseDecimalInput', () => {
+  it('aceita vírgula e ponto como separador decimal', () => {
+    expect(parseDecimalInput('-23,5614')).toBe(-23.5614);
+    expect(parseDecimalInput('-23.5614')).toBe(-23.5614);
+    expect(parseDecimalInput(' 42 ')).toBe(42);
+    expect(parseDecimalInput('+8.5')).toBe(8.5);
+  });
+
+  it('rejeita vazio, texto, separadores misturados e notação não decimal', () => {
+    expect(parseDecimalInput('')).toBeNull();
+    expect(parseDecimalInput('abc')).toBeNull();
+    expect(parseDecimalInput('1.234,56')).toBeNull();
+    expect(parseDecimalInput('1e3')).toBeNull();
+    expect(parseDecimalInput('--1')).toBeNull();
+  });
+});
+
+describe('formatCepInput / isValidDateOnly', () => {
+  it('mascara o CEP progressivamente e limita a 8 dígitos', () => {
+    expect(formatCepInput('01310')).toBe('01310');
+    expect(formatCepInput('01310100')).toBe('01310-100');
+    expect(formatCepInput('01310-100123')).toBe('01310-100');
+    expect(formatCepInput('abc01310xyz100')).toBe('01310-100');
+  });
+
+  it('valida datas reais incluindo anos bissextos', () => {
+    expect(isValidDateOnly('2024-02-29')).toBe(true);
+    expect(isValidDateOnly('2023-02-29')).toBe(false);
+    expect(isValidDateOnly('2026-13-01')).toBe(false);
+    expect(isValidDateOnly('15/03/2024')).toBe(false);
+    expect(isValidDateOnly('1899-12-31')).toBe(false);
+  });
+});
+
+describe('validateErbForm', () => {
+  it('normaliza um formulário válido', () => {
+    const result = validateErbForm(
+      validForm({ uf: 'sp', nome: '  ERB   Paulista  ', numero: '  s/n  ' })
+    );
+    expect(result.errors).toEqual({});
+    expect(result.data).toEqual({
+      nome: 'ERB Paulista',
+      operadora: 'Vivo',
+      tecnologia: '5G NR',
+      status: 'Ativa',
+      logradouro: 'Avenida Paulista',
+      numero: 's/n',
+      cidade: 'São Paulo',
+      uf: 'SP',
+      cep: '01310-100',
+      latitude: -23.5614,
+      longitude: -46.6559,
+      tipoEstrutura: 'Rooftop',
+      altura: 42.5,
+      bandas: '700 MHz, 2,1 GHz',
+      dataAtivacao: '2024-03-15',
+      observacoes: 'Linha 1\nLinha 2',
+    });
+  });
+
+  it('exige todos os campos obrigatórios', () => {
+    const result = validateErbForm(createEmptyFormValues());
+    expect(result.data).toBeNull();
+    for (const field of [
+      'nome',
+      'operadora',
+      'tecnologia',
+      'status',
+      'logradouro',
+      'cidade',
+      'uf',
+      'latitude',
+      'longitude',
+      'tipoEstrutura',
+    ]) {
+      expect(result.errors[field as keyof typeof result.errors]).toBeTruthy();
+    }
+    expect(result.errors.numero).toBeUndefined();
+    expect(result.errors.cep).toBeUndefined();
+    expect(result.errors.altura).toBeUndefined();
+    expect(result.errors.bandas).toBeUndefined();
+    expect(result.errors.dataAtivacao).toBeUndefined();
+    expect(result.errors.observacoes).toBeUndefined();
+  });
+
+  it('valida limites, opções e formatos', () => {
+    const result = validateErbForm(
+      validForm({
+        nome: 'x'.repeat(101),
+        operadora: 'Nextel',
+        tecnologia: '6G',
+        status: 'Desligada',
+        logradouro: '',
+        numero: 'x'.repeat(21),
+        cidade: '',
+        uf: 'XX',
+        cep: '1234',
+        latitude: '91',
+        longitude: '-181',
+        tipoEstrutura: 'Balão',
+        altura: '301',
+        bandas: 'x'.repeat(121),
+        dataAtivacao: '2026-02-30',
+        observacoes: 'x'.repeat(1001),
+      })
+    );
+
+    expect(result.data).toBeNull();
+    for (const field of [
+      'nome',
+      'operadora',
+      'tecnologia',
+      'status',
+      'logradouro',
+      'numero',
+      'cidade',
+      'uf',
+      'cep',
+      'latitude',
+      'longitude',
+      'tipoEstrutura',
+      'altura',
+      'bandas',
+      'dataAtivacao',
+      'observacoes',
+    ]) {
+      expect(result.errors[field as keyof typeof result.errors]).toBeTruthy();
+    }
+  });
+
+  it('aceita limites exatos e campos opcionais vazios', () => {
+    const result = validateErbForm(
+      validForm({
+        cep: '',
+        numero: '',
+        altura: '',
+        bandas: '',
+        dataAtivacao: '',
+        observacoes: '',
+        latitude: '-90',
+        longitude: '180',
+        nome: 'x'.repeat(100),
+      })
+    );
+    expect(result.errors).toEqual({});
+    expect(result.data?.latitude).toBe(-90);
+    expect(result.data?.longitude).toBe(180);
+    expect(result.data?.altura).toBeNull();
+    expect(result.data?.cep).toBe('');
+  });
+
+  it('rejeita altura zero/negativa e decimais ambíguos', () => {
+    expect(validateErbForm(validForm({ altura: '0' })).errors.altura).toBeTruthy();
+    expect(validateErbForm(validForm({ altura: '-2' })).errors.altura).toBeTruthy();
+    expect(validateErbForm(validForm({ latitude: '-23.5,4' })).errors.latitude).toBeTruthy();
+    expect(validateErbForm(validForm({ longitude: 'abc' })).errors.longitude).toBeTruthy();
+  });
+
+  it('faz round-trip de um registro persistido', () => {
+    const record: ErbRecord = {
+      id: 'ERB-0001',
+      nome: 'ERB Paulista',
+      operadora: 'Vivo',
+      tecnologia: '5G NR',
+      status: 'Ativa',
+      logradouro: 'Avenida Paulista',
+      numero: '1578',
+      cidade: 'São Paulo',
+      uf: 'SP',
+      cep: '01310-200',
+      latitude: -23.561684,
+      longitude: -46.655981,
+      tipoEstrutura: 'Rooftop',
+      altura: 42,
+      bandas: '700 MHz, 3,5 GHz',
+      dataAtivacao: '2021-06-18',
+      observacoes: 'Observação',
+      criadoEm: '2021-06-10T12:00:00.000Z',
+      atualizadoEm: '2026-12-10T12:00:00.000Z',
+    };
+
+    const form = recordToFormValues(record);
+    expect(form.altura).toBe('42');
+    expect(form.latitude).toBe('-23.561684');
+
+    const { data, errors } = validateErbForm(form);
+    expect(errors).toEqual({});
+    expect(data).toEqual({
+      nome: record.nome,
+      operadora: record.operadora,
+      tecnologia: record.tecnologia,
+      status: record.status,
+      logradouro: record.logradouro,
+      numero: record.numero,
+      cidade: record.cidade,
+      uf: record.uf,
+      cep: record.cep,
+      latitude: record.latitude,
+      longitude: record.longitude,
+      tipoEstrutura: record.tipoEstrutura,
+      altura: record.altura,
+      bandas: record.bandas,
+      dataAtivacao: record.dataAtivacao,
+      observacoes: record.observacoes,
+    });
+  });
+
+  it('converte altura nula em campo vazio', () => {
+    const form = recordToFormValues({
+      ...(validateErbForm(validForm()).data as NonNullable<ReturnType<typeof validateErbForm>['data']>),
+      id: 'ERB-0009',
+      criadoEm: '2026-01-01T00:00:00.000Z',
+      atualizadoEm: '2026-01-01T00:00:00.000Z',
+      altura: null,
+    });
+    expect(form.altura).toBe('');
+  });
+});

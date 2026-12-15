@@ -1,0 +1,15 @@
+# Dependências
+node_modules/
+
+# Build e resultados de testes
+dist/
+test-results/
+playwright-report/
+blob-report/
+*.tsbuildinfo
+
+# Logs e arquivos temporários
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
