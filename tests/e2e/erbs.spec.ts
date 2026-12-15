@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { mockGeocoding } from './geocoding-mocks';
 
 const FORM = '#erb-form-modal';
-const DETAILS = '#erb-details-modal';
+const DETAILS = '#erb-details-page';
 const DELETE = '#erb-delete-modal';
 
 async function openCleanApp(page: Page) {
@@ -241,8 +241,9 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator('.erb-table tbody tr').first()).toContainText('SPO-0023');
     await expect(page.locator('.erb-table tbody tr').first()).toContainText('END-0023');
 
-    // Detalhes
+    // Página de detalhes
     await page.locator('.erb-name-link', { hasText: 'SPO-0023' }).click();
+    await expect(page).toHaveURL(/#estacoes\/ERB-0023$/);
     await expect(page.locator(DETAILS)).toBeVisible();
     await expect(page.locator('.erb-details__title')).toHaveText('SPO-0023');
     await expect(page.locator('.erb-details__subtitle')).toContainText('End ID END-0023');
@@ -261,9 +262,18 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator(DETAILS)).toContainText('15/04/2027');
     await expect(page.locator(DETAILS)).toContainText('700 MHz, 3,5 GHz');
     await expect(page.locator(DETAILS)).toContainText('Estação planejada para o corredor da Faria Lima.');
+    await expect(page.locator(DETAILS)).toContainText('Criado em');
+    await expect(page.locator(DETAILS)).toContainText('Atualizado em');
 
-    await page.locator(DETAILS).getByRole('button', { name: 'Fechar detalhes' }).click();
+    // Recarregar mantém a página de detalhes pelo hash.
+    await page.reload();
+    await expect(page.locator('.erb-details__title')).toHaveText('SPO-0023');
+    await expect(page.locator(DETAILS)).toContainText('ERB-0023');
+
+    await page.locator(DETAILS).getByRole('button', { name: 'Voltar para estações' }).click();
     await expect(page.locator(DETAILS)).toHaveCount(0);
+    await expect(page).toHaveURL(/#estacoes$/);
+    await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
   });
 
   test('edita Site ID, End ID e status pelos detalhes e atualiza lista e resumo', async ({ page }) => {
@@ -292,8 +302,16 @@ test.describe('CRUD de ERBs', () => {
     const toast = page.locator('.erb-toast', { hasText: 'ERB atualizada' });
     await expect(toast).toContainText('Site ID CPS-0103');
     await expect(toast).toContainText('End ID END-0103');
-    await expect(page.locator('.erb-stat__value')).toHaveText(['22', '15', '2', '2']);
 
+    // A página de detalhes continua aberta e é atualizada com os novos dados.
+    await expect(page.locator(DETAILS)).toBeVisible();
+    await expect(page.locator('.erb-details__title')).toHaveText('CPS-0103');
+    await expect(page.locator(DETAILS)).toContainText('End ID END-0103');
+    await expect(page.locator(DETAILS)).toContainText('Manutenção concluída.');
+    await expect(page.locator(DETAILS)).toContainText('Ativa');
+
+    await page.locator(DETAILS).getByRole('button', { name: 'Voltar para estações' }).click();
+    await expect(page.locator('.erb-stat__value')).toHaveText(['22', '15', '2', '2']);
     const updatedRow = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });
     await expect(updatedRow).toContainText('CPS-0103');
     await expect(updatedRow).toContainText('END-0103');
@@ -304,7 +322,7 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator('.erb-details__title')).toHaveText('CPS-0103');
     await expect(page.locator(DETAILS)).toContainText('End ID END-0103');
     await expect(page.locator(DETAILS)).toContainText('Manutenção concluída.');
-    await page.locator(DETAILS).getByRole('button', { name: 'Fechar detalhes' }).click();
+    await page.locator(DETAILS).getByRole('button', { name: 'Voltar para estações' }).click();
 
     await page.reload();
     const persistedRow = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });

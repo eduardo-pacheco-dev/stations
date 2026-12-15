@@ -11,7 +11,7 @@ import { AppHeader } from './components/AppHeader';
 import type { AppPage } from './components/AppHeader';
 import { ConfigPage } from './components/ConfigPage';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
-import { ErbDetailsModal } from './components/ErbDetailsModal';
+import { ErbDetailsPage } from './components/ErbDetailsPage';
 import { ErbEmptyState } from './components/ErbEmptyState';
 import { ErbFormModal } from './components/ErbFormModal';
 import { ErbTable } from './components/ErbTable';
@@ -62,19 +62,37 @@ type FormModalState =
   | { mode: 'create'; record: null }
   | { mode: 'edit'; record: ErbRecord };
 
-function pageFromHash(): AppPage {
+interface AppRoute {
+  page: AppPage;
+  detailsId: string | null;
+}
+
+function routeFromHash(): AppRoute {
   const hash = window.location.hash.replace(/^#\/?/, '');
-  if (hash === 'configuracoes') {
-    return 'configuracoes';
+  const [section, ...rest] = hash.split('/');
+  if (section === 'configuracoes') {
+    return { page: 'configuracoes', detailsId: null };
   }
-  if (hash === 'importar') {
-    return 'importar';
+  if (section === 'importar') {
+    return { page: 'importar', detailsId: null };
   }
-  return 'estacoes';
+  if (section === 'estacoes' && rest.length > 0) {
+    const rawId = rest.join('/');
+    try {
+      const detailsId = decodeURIComponent(rawId);
+      if (detailsId) {
+        return { page: 'estacoes', detailsId };
+      }
+    } catch {
+      // Hash malformado: volta para a listagem.
+    }
+  }
+  return { page: 'estacoes', detailsId: null };
 }
 
 export default function App() {
-  const [activePage, setActivePage] = useState<AppPage>(() => pageFromHash());
+  const [activePage, setActivePage] = useState<AppPage>(() => routeFromHash().page);
+  const [detailsId, setDetailsId] = useState<string | null>(() => routeFromHash().detailsId);
   const [erbs, setErbs] = useState<ErbRecord[]>([]);
   const [summary, setSummary] = useState<ErbSummary>(EMPTY_SUMMARY);
   const [pagination, setPagination] = useState<ErbPagination>(INITIAL_PAGINATION);
@@ -96,7 +114,7 @@ export default function App() {
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
 
   const [formModal, setFormModal] = useState<FormModalState | null>(null);
-  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [detailsReloadToken, setDetailsReloadToken] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<ErbRecord | null>(null);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -138,7 +156,7 @@ export default function App() {
 
   // A listagem busca no servidor apenas a página atual, já filtrada e ordenada.
   useEffect(() => {
-    if (activePage !== 'estacoes') {
+    if (activePage !== 'estacoes' || detailsId !== null) {
       return;
     }
     const requestId = ++listRequestRef.current;
@@ -195,6 +213,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [
     activePage,
+    detailsId,
     filters.busca,
     filters.status,
     filters.operadora,
@@ -208,12 +227,17 @@ export default function App() {
 
   useEffect(() => {
     const handleHashChange = () => {
-      const nextPage = pageFromHash();
-      setActivePage(nextPage);
-      if (nextPage === 'configuracoes') {
+      const nextRoute = routeFromHash();
+      setActivePage(nextRoute.page);
+      setDetailsId(nextRoute.detailsId);
+      if (nextRoute.page === 'configuracoes') {
         void loadConfig(false);
       }
-      if (nextPage === 'estacoes' && staleListRef.current) {
+      if (
+        nextRoute.page === 'estacoes' &&
+        nextRoute.detailsId === null &&
+        staleListRef.current
+      ) {
         staleListRef.current = false;
         setReloadToken((token) => token + 1);
       }
@@ -230,6 +254,7 @@ export default function App() {
         window.location.hash = nextHash;
       }
       setActivePage(nextPage);
+      setDetailsId(null);
       if (nextPage === 'configuracoes') {
         void loadConfig(false);
       }
@@ -242,9 +267,20 @@ export default function App() {
     [loadConfig]
   );
 
+  const openDetails = useCallback((id: string) => {
+    const nextHash = `#estacoes/${encodeURIComponent(id)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+    setActivePage('estacoes');
+    setDetailsId(id);
+    window.scrollTo({ top: 0 });
+  }, []);
+
   const handleRefresh = useCallback(() => {
     void loadConfig(false);
     setReloadToken((token) => token + 1);
+    setDetailsReloadToken((token) => token + 1);
   }, [loadConfig]);
 
   const handleConfigChange = useCallback((updated: ErbConfigWithUsage) => {
@@ -278,10 +314,6 @@ export default function App() {
   const pageRecords = erbs;
   const currentPage = pagination.pagina;
 
-  const detailsRecord = detailsId
-    ? erbs.find((record) => record.id === detailsId) ?? null
-    : null;
-
   const showInitialSkeleton =
     activePage === 'estacoes' && !listLoaded && listError === null;
   const showInitialError =
@@ -300,7 +332,6 @@ export default function App() {
   };
 
   const handleOpenEdit = (record: ErbRecord) => {
-    setDetailsId(null);
     setFormModal({ mode: 'edit', record });
   };
 
@@ -322,19 +353,27 @@ export default function App() {
       );
     }
     setFormModal(null);
+    if (mode === 'edit' && detailsId !== null) {
+      setDetailsReloadToken((token) => token + 1);
+    }
     setReloadToken((token) => token + 1);
     setLastSyncedAt(new Date().toISOString());
   };
 
   const handleDeleted = (record: ErbRecord) => {
+    const wasShowingDetails = detailsId === record.id;
     setDeleteTarget(null);
-    setReloadToken((token) => token + 1);
     addToast(
       'success',
       'ERB excluída',
       `Site ID ${record.siteId} · End ID ${record.endId} — removida da base.`
     );
     setLastSyncedAt(new Date().toISOString());
+    if (wasShowingDetails) {
+      navigate('estacoes');
+    } else {
+      setReloadToken((token) => token + 1);
+    }
   };
 
   const handleFiltersChange = (nextFilters: ErbFilters) => {
@@ -403,6 +442,14 @@ export default function App() {
               onRetry={() => void loadConfig(true)}
               onImported={handleImported}
               onNavigateStations={() => navigate('estacoes')}
+            />
+          ) : detailsId ? (
+            <ErbDetailsPage
+              erbId={detailsId}
+              refreshToken={detailsReloadToken}
+              onBack={() => navigate('estacoes')}
+              onEdit={handleOpenEdit}
+              onDelete={(record) => setDeleteTarget(record)}
             />
           ) : (
             <>
@@ -533,7 +580,7 @@ export default function App() {
                     sortKey={sort.key}
                     sortDirection={sort.direction}
                     onSort={handleSort}
-                    onView={(record) => setDetailsId(record.id)}
+                    onView={(record) => openDetails(record.id)}
                     onEdit={handleOpenEdit}
                     onDelete={(record) => setDeleteTarget(record)}
                   />
@@ -589,15 +636,6 @@ export default function App() {
           config={config}
           onClose={() => setFormModal(null)}
           onSaved={handleSaved}
-        />
-      )}
-
-      {detailsRecord && (
-        <ErbDetailsModal
-          key={detailsRecord.id}
-          record={detailsRecord}
-          onClose={() => setDetailsId(null)}
-          onEdit={handleOpenEdit}
         />
       )}
 

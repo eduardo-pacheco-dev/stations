@@ -123,29 +123,30 @@ test.describe('Layout responsivo (mobile)', () => {
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
   });
 
-  test('detalhes e exclusão funcionam em tela pequena', async ({ page }) => {
+  test('página de detalhes e exclusão funcionam em tela pequena', async ({ page }) => {
     await page.locator('.erb-name-link').first().click();
-    await expect(page.locator('#erb-details-modal')).toBeVisible();
+    const details = page.locator('#erb-details-page');
+    await expect(details).toBeVisible();
     await expect(page.locator('.erb-details__title')).toHaveText('UDI-0022');
-    await expect(page.locator('#erb-details-modal')).toContainText('End ID END-0022');
+    await expect(details).toContainText('End ID END-0022');
+    await expect(page.locator('.erb-details-card')).toHaveCount(5);
 
-    const detailsBox = await page.locator('#erb-details-modal .cds--modal-container').boundingBox();
-    const viewport = page.viewportSize();
-    expect(detailsBox).not.toBeNull();
-    expect(Math.round(detailsBox?.x ?? -1)).toBe(0);
-    expect(Math.round(detailsBox?.width ?? 0)).toBe(viewport?.width);
+    const overflow = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(overflow.scrollWidth).toBe(overflow.innerWidth);
+    await expect(details.getByRole('button', { name: 'Editar ERB' })).toBeVisible();
+    await expect(details.getByRole('button', { name: 'Excluir ERB' })).toBeVisible();
 
-    await page.locator('#erb-details-modal').getByRole('button', { name: 'Fechar detalhes' }).click();
-    await expect(page.locator('#erb-details-modal')).toHaveCount(0);
-
-    await page.evaluate(() => {
-      const content = document.querySelector<HTMLElement>('.cds--data-table-content');
-      if (content) content.scrollLeft = content.scrollWidth;
-    });
-    await page.locator('.erb-row-action--danger').first().click();
+    // Excluir diretamente da página de detalhes volta para a listagem.
+    await details.getByRole('button', { name: 'Excluir ERB' }).click();
     await expect(page.locator('#erb-delete-modal')).toBeVisible();
+    await expect(page.locator('#erb-delete-modal')).toContainText('UDI-0022');
     await page.locator('#erb-delete-modal .cds--btn--danger').click();
     await expect(page.locator('#erb-delete-modal')).toHaveCount(0);
+    await expect(page.locator('#erb-details-page')).toHaveCount(0);
+    await expect(page).toHaveURL(/#estacoes$/);
     await expect(page.locator('.erb-stat__value').first()).toHaveText('21');
   });
 });

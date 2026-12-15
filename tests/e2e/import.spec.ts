@@ -308,7 +308,7 @@ test.describe('Importação em massa', () => {
     await expect(row).toContainText('São Paulo/SP');
 
     await row.locator('.erb-name-link').click();
-    const details = page.locator('#erb-details-modal');
+    const details = page.locator('#erb-details-page');
     await expect(details).toBeVisible();
     await expect(details).toContainText('IHS Towers');
     await expect(details).toContainText('IHS-0001');
@@ -321,7 +321,8 @@ test.describe('Importação em massa', () => {
     await expect(details).toContainText('46° 37\' 59,88" W');
     await expect(details).toContainText('700 MHz, 2,1 GHz');
     await expect(details).toContainText('Linha importada; com "aspas" e ponto e vírgula.');
-    await page.locator('#erb-details-modal').getByRole('button', { name: 'Fechar detalhes' }).click();
+    await details.getByRole('button', { name: 'Voltar para estações' }).click();
+    await expect(page.locator('#erb-details-page')).toHaveCount(0);
   });
 
   test('cancelar durante o envio interrompe os próximos lotes e mostra o status cancelado', async ({ page }) => {

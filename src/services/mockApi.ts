@@ -706,6 +706,11 @@ export const mockApi: ErbApi = {
     });
   },
 
+  async obterErb(id: string): Promise<ErbRecord> {
+    await delay();
+    return clone(findRecord(readDatabase(), id));
+  },
+
   async criarErb(input: ErbInput): Promise<ErbRecord> {
     await delay();
     const database = readDatabase();

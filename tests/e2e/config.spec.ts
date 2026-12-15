@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { mockGeocoding } from './geocoding-mocks';
 
 const FORM = '#erb-form-modal';
-const DETAILS = '#erb-details-modal';
+const DETAILS = '#erb-details-page';
 
 async function openCleanApp(page: Page) {
   await mockGeocoding(page);
@@ -139,12 +139,12 @@ test.describe('Página de configurações', () => {
     await choose(page, 'filtro-status', 'Em homologação');
     await expect(page.locator('.erb-toolbar__count')).toHaveText('1 de 23 estações');
 
-    // Detalhes exibem o status personalizado.
+    // Página de detalhes exibe o status personalizado.
     await firstRow.locator('.erb-name-link').click();
     await expect(page.locator(DETAILS)).toContainText('Nextel Brasil');
     await expect(page.locator(DETAILS)).toContainText('5G RedCap');
     await expect(page.locator(DETAILS)).toContainText('Em homologação');
-    await page.locator(DETAILS).getByRole('button', { name: 'Fechar detalhes' }).click();
+    await page.locator(DETAILS).getByRole('button', { name: 'Voltar para estações' }).click();
 
     // De volta às configurações, a contagem de uso reflete a nova ERB e a
     // remoção é bloqueada com aviso.

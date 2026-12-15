@@ -938,6 +938,183 @@ body {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Página de detalhes da ERB                                                  */
+/* -------------------------------------------------------------------------- */
+
+.erb-details-page__hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--cds-border-subtle);
+  border-left: 3px solid var(--cds-border-interactive);
+  background-color: var(--cds-layer-01);
+}
+
+.erb-details-page__hero-main {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.erb-details-page__hero-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  background-color: var(--cds-layer-accent-01);
+  color: var(--cds-icon-primary);
+}
+
+.erb-details-page__hero-content {
+  min-width: 0;
+}
+
+.erb-details-page__eyebrow {
+  @include type.type-style('helper-text-01');
+
+  margin: 0 0 0.25rem;
+  color: var(--cds-text-secondary);
+  letter-spacing: 0.32px;
+  text-transform: uppercase;
+}
+
+.erb-details-page__hero .erb-details__title {
+  @include type.type-style('heading-04');
+}
+
+.erb-details-page__hero-meta {
+  @include type.type-style('body-01');
+
+  margin: 0.25rem 0 0;
+  color: var(--cds-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.erb-details-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 1055px) {
+  .erb-details-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.erb-details-main,
+.erb-details-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.erb-details-card {
+  min-width: 0;
+  border: 1px solid var(--cds-border-subtle);
+  background-color: var(--cds-layer-01);
+}
+
+.erb-details-card__header {
+  padding: 1rem 1rem 0.75rem;
+  border-bottom: 1px solid var(--cds-border-subtle);
+}
+
+@media (min-width: 672px) {
+  .erb-details-card__header {
+    padding: 1.25rem 1.25rem 1rem;
+  }
+}
+
+.erb-details-card__title {
+  @include type.type-style('heading-02');
+
+  margin: 0 0 0.25rem;
+  color: var(--cds-text-primary);
+}
+
+.erb-details-card__desc {
+  @include type.type-style('helper-text-01');
+
+  margin: 0;
+  color: var(--cds-text-secondary);
+}
+
+.erb-details-card
+  .erb-details-list.cds--structured-list
+  .erb-details__row
+  .erb-details__label {
+  width: 38%;
+  min-width: 6.5rem;
+  padding-inline-start: 1rem;
+}
+
+.erb-details-card
+  .erb-details-list.cds--structured-list
+  .erb-details__row
+  .erb-details__value {
+  padding-inline-end: 1rem;
+}
+
+@media (min-width: 672px) {
+  .erb-details-card
+    .erb-details-list.cds--structured-list
+    .erb-details__row
+    .erb-details__label {
+    padding-inline-start: 1.25rem;
+  }
+
+  .erb-details-card
+    .erb-details-list.cds--structured-list
+    .erb-details__row
+    .erb-details__value {
+    padding-inline-end: 1.25rem;
+  }
+}
+
+.erb-details-page__code {
+  align-self: center;
+  color: var(--cds-text-secondary);
+}
+
+.erb-details-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.5rem;
+}
+
+.erb-details-page__error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@media (max-width: 479px) {
+  .erb-details-page__hero {
+    padding: 1rem;
+  }
+
+  .erb-details-page__hero-main {
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .erb-details-page__hero-icon {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Modal de detalhes                                                          */
 /* -------------------------------------------------------------------------- */
 

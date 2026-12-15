@@ -267,9 +267,9 @@ test.describe('Busca automática de endereço', () => {
     await expect(page.locator(FORM)).toHaveCount(0);
     await expect(page.locator('.erb-table tbody tr').first()).toContainText('SPO-0500');
 
-    // Detalhes exibem graus decimais e graus/minutos/segundos.
+    // Página de detalhes exibe graus decimais e graus/minutos/segundos.
     await page.locator('.erb-table tbody tr').first().locator('.erb-name-link').click();
-    const details = page.locator('#erb-details-modal');
+    const details = page.locator('#erb-details-page');
     await expect(details).toBeVisible();
     await expect(details).toContainText('Latitude');
     await expect(details).toContainText('-22,900914°');

@@ -14,6 +14,7 @@ import { mockApi } from './mockApi';
 export interface ErbApi {
   listarErbs(): Promise<ErbRecord[]>;
   consultarErbs(consulta: ErbQuery): Promise<ErbQueryResult>;
+  obterErb(id: string): Promise<ErbRecord>;
   criarErb(input: ErbInput): Promise<ErbRecord>;
   atualizarErb(id: string, input: ErbInput): Promise<ErbRecord>;
   excluirErb(id: string): Promise<{ id: string }>;
@@ -145,6 +146,9 @@ const gasApi: ErbApi = {
   },
   consultarErbs(consulta) {
     return callServer<ErbQueryResult>('consultarErbs', consulta);
+  },
+  obterErb(id) {
+    return callServer<ErbRecord>('obterErb', id);
   },
   criarErb(input) {
     return callServer<ErbRecord>('criarErb', input);
