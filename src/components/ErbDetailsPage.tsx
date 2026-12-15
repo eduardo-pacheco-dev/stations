@@ -11,7 +11,7 @@ import {
   StructuredListRow,
   StructuredListWrapper,
 } from '@carbon/react';
-import { ArrowLeft, Building, Edit, Renew, TrashCan } from '@carbon/icons-react';
+import { ArrowLeft, Building, Edit, Launch, Renew, TrashCan } from '@carbon/icons-react';
 import { formatCoordinateDms } from '../lib/coordinates';
 import {
   formatAddress,
@@ -25,6 +25,23 @@ import { api } from '../services/api';
 import { getErrorMessage } from '../services/errors';
 import type { ErbRecord } from '../types';
 import { StatusTag } from './StatusTag';
+
+function buildOpenStreetMapUrls(record: ErbRecord): {
+  embedUrl: string;
+  externalUrl: string;
+} {
+  const lat = Number(record.latitude);
+  const lng = Number(record.longitude);
+  const span = 0.005;
+  const bbox = [lng - span, lat - span, lng + span, lat + span]
+    .map((value) => value.toFixed(6))
+    .join(',');
+  const marker = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+  return {
+    embedUrl: `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${marker}`,
+    externalUrl: `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=16/${lat.toFixed(6)}/${lng.toFixed(6)}`,
+  };
+}
 
 interface ErbDetailsPageProps {
   erbId: string;
@@ -175,6 +192,8 @@ export function ErbDetailsPage({
       </div>
     );
   }
+
+  const mapUrls = buildOpenStreetMapUrls(record);
 
   return (
     <div className="erb-details-page" id="erb-details-page">
@@ -330,6 +349,39 @@ export function ErbDetailsPage({
               </DetailRow>
             </StructuredListBody>
           </StructuredListWrapper>
+        </section>
+
+        <section className="erb-details-card" aria-labelledby="erb-details-mapa">
+          <div className="erb-details-card__header">
+            <h2 id="erb-details-mapa" className="erb-details-card__title">
+              Mapa
+            </h2>
+            <p className="erb-details-card__desc">
+              Localização aproximada da estação no OpenStreetMap.
+            </p>
+          </div>
+          <div className="erb-details-map">
+            <iframe
+              className="erb-details-map__frame"
+              title={`Mapa de localização de ${record.siteId || record.id}`}
+              src={mapUrls.embedUrl}
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+            <div className="erb-details-map__footer">
+              <span className="erb-details-map__coords">
+                {formatCoordinate(record.latitude)} · {formatCoordinate(record.longitude)}
+              </span>
+              <a
+                className="erb-details-map__link"
+                href={mapUrls.externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Abrir no OpenStreetMap
+                <Launch size={14} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
         </section>
 
         <section className="erb-details-card" aria-labelledby="erb-details-tecnicos">

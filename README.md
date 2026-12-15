@@ -23,7 +23,7 @@ Sistema CRUD para **Estações Rádio Base (ERBs)** feito com **React + TypeScri
 - **Resumo** em tiles: total de ERBs, ativas, em manutenção e inativas (com planejadas e percentuais).
 - **Cadastro e edição** em modal com seções (Identificação, Localização, Dados técnicos), validação campo a campo, máscara de CEP, contador de caracteres e prevenção de envio duplicado.
 - **Busca automática de endereço:** ao digitar um CEP completo o endereço é preenchido pelo ViaCEP; ao sair dos campos de latitude/longitude com ambas válidas, o endereço é preenchido pelo Photon/OpenStreetMap. A busca é assíncrona, cancelável, com cache em memória e avisos que nunca bloqueiam o preenchimento manual.
-- **Página de detalhes da estação** (`#estacoes/ERB-0001`): página dedicada e responsiva com identificação, localização, dados técnicos, observações e timestamps, além de ações para voltar à listagem, editar e excluir. O endereço pode ser recarregado ou compartilhado diretamente.
+- **Página de detalhes da estação** (`#estacoes/ERB-0001`): página dedicada e responsiva com identificação, localização, **mapa OpenStreetMap** com marcador nas coordenadas da ERB, dados técnicos, observações e timestamps, além de ações para voltar à listagem, editar e excluir. O endereço pode ser recarregado ou compartilhado diretamente; o mapa também oferece link para abrir no OpenStreetMap.
 - **Exclusão** com modal de confirmação e aviso de ação irreversível.
 - **Estados** de carregamento (skeleton), erro com nova tentativa, base vazia e busca sem resultados.
 - **Notificações** (toasts) de sucesso e erro, acessíveis por teclado.

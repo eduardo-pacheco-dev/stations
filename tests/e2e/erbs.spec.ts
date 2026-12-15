@@ -264,6 +264,15 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator(DETAILS)).toContainText('Estação planejada para o corredor da Faria Lima.');
     await expect(page.locator(DETAILS)).toContainText('Criado em');
     await expect(page.locator(DETAILS)).toContainText('Atualizado em');
+    await expect(page.locator(DETAILS)).toContainText('Mapa');
+    await expect(page.locator('#erb-details-page .erb-details-map iframe')).toHaveAttribute(
+      'src',
+      /openstreetmap\.org\/export\/embed\.html\?bbox=.*marker=-23\.587600,-46\.682300/
+    );
+    await expect(page.locator('#erb-details-page .erb-details-map__link')).toHaveAttribute(
+      'href',
+      /openstreetmap\.org\/\?mlat=-23\.587600&mlon=-46\.682300/
+    );
 
     // Recarregar mantém a página de detalhes pelo hash.
     await page.reload();
