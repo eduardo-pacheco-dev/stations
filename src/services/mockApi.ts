@@ -6,6 +6,7 @@ import {
   validateNewOption,
 } from '../lib/options';
 import type {
+  ErbComment,
   ErbConfig,
   ErbConfigUsage,
   ErbConfigWithUsage,
@@ -27,11 +28,13 @@ import { ApiError } from './errors';
  * publicado no Google Apps Script.
  */
 
-const STORAGE_KEY = 'gestao-erbs:demo-db:v4';
+const STORAGE_KEY = 'gestao-erbs:demo-db:v5';
 
 interface MockDatabase {
   records: ErbRecord[];
   lastId: number;
+  comments: ErbComment[];
+  lastCommentId: number;
   config: ErbConfig;
 }
 
@@ -566,6 +569,30 @@ const SEED_RECORDS: ErbRecord[] = [
   },
 ];
 
+const SEED_COMMENTS: ErbComment[] = [
+  {
+    id: 'COM-0001',
+    erbId: 'ERB-0001',
+    autor: 'eduardo@aflengenharia.com',
+    texto: 'Vistoria preventiva concluída sem pendências.',
+    criadoEm: '2026-11-18T14:30:00.000Z',
+  },
+  {
+    id: 'COM-0002',
+    erbId: 'ERB-0003',
+    autor: 'equipe.campo@aflengenharia.com',
+    texto: 'Substituição do módulo de energia agendada para 18/12/2026.',
+    criadoEm: '2026-12-14T18:45:00.000Z',
+  },
+  {
+    id: 'COM-0003',
+    erbId: 'ERB-0002',
+    autor: 'eduardo@aflengenharia.com',
+    texto: 'Solicitar à detentora a renovação do contrato em janeiro.',
+    criadoEm: '2026-12-10T09:15:00.000Z',
+  },
+];
+
 let memoryDatabase: MockDatabase | null = null;
 
 function clone<T>(value: T): T {
@@ -576,6 +603,8 @@ function createSeedDatabase(): MockDatabase {
   return {
     records: clone(SEED_RECORDS),
     lastId: SEED_RECORDS.length,
+    comments: clone(SEED_COMMENTS),
+    lastCommentId: SEED_COMMENTS.length,
     config: clone(DEFAULT_ERB_CONFIG),
   };
 }
@@ -591,6 +620,8 @@ function readDatabase(): MockDatabase {
       if (
         Array.isArray(parsed.records) &&
         typeof parsed.lastId === 'number' &&
+        Array.isArray(parsed.comments) &&
+        typeof parsed.lastCommentId === 'number' &&
         parsed.config &&
         Array.isArray(parsed.config.operadora) &&
         Array.isArray(parsed.config.tecnologia) &&
@@ -599,6 +630,8 @@ function readDatabase(): MockDatabase {
         memoryDatabase = {
           records: parsed.records,
           lastId: parsed.lastId,
+          comments: parsed.comments,
+          lastCommentId: parsed.lastCommentId,
           config: parsed.config,
         };
         return memoryDatabase;
@@ -709,6 +742,56 @@ export const mockApi: ErbApi = {
   async obterErb(id: string): Promise<ErbRecord> {
     await delay();
     return clone(findRecord(readDatabase(), id));
+  },
+
+  async listarComentarios(erbId: string): Promise<ErbComment[]> {
+    await delay();
+    const database = readDatabase();
+    findRecord(database, erbId);
+    return clone(
+      database.comments
+        .filter((comment) => comment.erbId === erbId)
+        .sort((a, b) => {
+          const byDate = b.criadoEm.localeCompare(a.criadoEm);
+          if (byDate !== 0) {
+            return byDate;
+          }
+          return b.id.localeCompare(a.id, 'pt-BR', { numeric: true });
+        })
+    );
+  },
+
+  async adicionarComentario(erbId: string, texto: string): Promise<ErbComment> {
+    await delay();
+    const database = readDatabase();
+    findRecord(database, erbId);
+    const content = String(texto ?? '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .trim();
+    if (content === '') {
+      throw new ApiError('VALIDATION_ERROR', 'Escreva um comentário antes de enviar.', {
+        texto: 'Informe um comentário.',
+      });
+    }
+    if (content.length > 1000) {
+      throw new ApiError(
+        'VALIDATION_ERROR',
+        'O comentário deve ter no máximo 1000 caracteres.',
+        { texto: 'Use no máximo 1000 caracteres.' }
+      );
+    }
+    database.lastCommentId += 1;
+    const comment: ErbComment = {
+      id: `COM-${String(database.lastCommentId).padStart(4, '0')}`,
+      erbId,
+      autor: 'usuario@aflengenharia.com',
+      texto: content,
+      criadoEm: new Date().toISOString(),
+    };
+    database.comments.push(comment);
+    persistDatabase(database);
+    return clone(comment);
   },
 
   async criarErb(input: ErbInput): Promise<ErbRecord> {

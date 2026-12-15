@@ -1108,6 +1108,131 @@ body {
   outline-offset: 2px;
 }
 
+.erb-details-map__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+}
+
+.erb-details-card__header--split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.erb-details-comments__count {
+  @include type.type-style('helper-text-01');
+
+  flex: none;
+  padding-top: 0.125rem;
+  color: var(--cds-text-secondary);
+  white-space: nowrap;
+}
+
+.erb-details-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+@media (min-width: 672px) {
+  .erb-details-comments {
+    padding: 1.25rem;
+  }
+}
+
+.erb-details-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.erb-details-comment-form .cds--form-item {
+  margin-bottom: 0;
+}
+
+.erb-details-comment-form__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.erb-details-comments__loading {
+  display: flex;
+  flex-direction: column;
+}
+
+.erb-details-comments__empty {
+  @include type.type-style('body-01');
+
+  margin: 0;
+  color: var(--cds-text-secondary);
+}
+
+.erb-details-comments__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.erb-details-comments__error .cds--inline-notification {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+.erb-comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.erb-comment {
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--cds-border-subtle);
+  border-left: 2px solid var(--cds-border-interactive);
+  background-color: var(--cds-layer);
+}
+
+.erb-comment__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.erb-comment__author {
+  @include type.type-style('heading-01');
+
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.erb-comment__date {
+  @include type.type-style('helper-text-01');
+
+  color: var(--cds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.erb-comment__text {
+  @include type.type-style('body-01');
+
+  margin: 0;
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .erb-details-card
   .erb-details-list.cds--structured-list
   .erb-details__row

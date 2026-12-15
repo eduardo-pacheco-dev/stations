@@ -44,6 +44,14 @@ export interface ErbRecord extends ErbInput {
   atualizadoEm: string;
 }
 
+export interface ErbComment {
+  id: string;
+  erbId: string;
+  autor: string;
+  texto: string;
+  criadoEm: string;
+}
+
 export interface ErbImportBatchItem {
   linha: number;
   dados: ErbInput;

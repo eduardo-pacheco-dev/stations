@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -10,8 +10,20 @@ import {
   StructuredListCell,
   StructuredListRow,
   StructuredListWrapper,
+  TextArea,
 } from '@carbon/react';
-import { ArrowLeft, Building, Edit, Launch, Renew, TrashCan } from '@carbon/icons-react';
+import {
+  Add,
+  ArrowLeft,
+  Building,
+  CheckmarkOutline,
+  Copy,
+  Edit,
+  Launch,
+  Link,
+  Renew,
+  TrashCan,
+} from '@carbon/icons-react';
 import { formatCoordinateDms } from '../lib/coordinates';
 import {
   formatAddress,
@@ -23,12 +35,14 @@ import {
 } from '../lib/erb';
 import { api } from '../services/api';
 import { getErrorMessage } from '../services/errors';
-import type { ErbRecord } from '../types';
+import type { ErbComment, ErbRecord } from '../types';
 import { StatusTag } from './StatusTag';
 
-function buildOpenStreetMapUrls(record: ErbRecord): {
+function buildMapLinks(record: ErbRecord): {
   embedUrl: string;
   externalUrl: string;
+  coordinatesText: string;
+  googleMapsUrl: string;
 } {
   const lat = Number(record.latitude);
   const lng = Number(record.longitude);
@@ -40,7 +54,33 @@ function buildOpenStreetMapUrls(record: ErbRecord): {
   return {
     embedUrl: `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${marker}`,
     externalUrl: `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=16/${lat.toFixed(6)}/${lng.toFixed(6)}`,
+    coordinatesText: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+    googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${marker}`,
   };
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Usa o fallback abaixo quando a API de clipboard é bloqueada.
+    }
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.left = '-9999px';
+  document.body.appendChild(textarea);
+  textarea.select();
+  const copied = document.execCommand('copy');
+  document.body.removeChild(textarea);
+  if (!copied) {
+    throw new Error('Não foi possível copiar para a área de transferência.');
+  }
 }
 
 interface ErbDetailsPageProps {
@@ -111,7 +151,103 @@ export function ErbDetailsPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [copyFeedback, setCopyFeedback] = useState<{
+    target: 'coordinates' | 'googleMaps';
+    ok: boolean;
+  } | null>(null);
+  const [comments, setComments] = useState<ErbComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(true);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [commentsReloadToken, setCommentsReloadToken] = useState(0);
+  const [commentText, setCommentText] = useState('');
+  const [commentError, setCommentError] = useState<string | null>(null);
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
   const requestRef = useRef(0);
+  const commentsRequestRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const requestId = ++commentsRequestRef.current;
+    setCommentsLoading(true);
+    setCommentsError(null);
+    setCommentError(null);
+    setCommentText('');
+    setComments([]);
+
+    api
+      .listarComentarios(erbId)
+      .then((loaded) => {
+        if (requestId !== commentsRequestRef.current) {
+          return;
+        }
+        setComments(loaded);
+      })
+      .catch((caught) => {
+        if (requestId !== commentsRequestRef.current) {
+          return;
+        }
+        setComments([]);
+        setCommentsError(getErrorMessage(caught));
+      })
+      .finally(() => {
+        if (requestId !== commentsRequestRef.current) {
+          return;
+        }
+        setCommentsLoading(false);
+      });
+  }, [erbId, refreshToken, reloadToken, commentsReloadToken]);
+
+  const handleAddComment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (commentSubmitting) {
+      return;
+    }
+    const content = commentText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+    if (content === '') {
+      setCommentError('Informe um comentário.');
+      return;
+    }
+    if (content.length > 1000) {
+      setCommentError('Use no máximo 1000 caracteres.');
+      return;
+    }
+    setCommentError(null);
+    setCommentSubmitting(true);
+    try {
+      const created = await api.adicionarComentario(erbId, content);
+      setComments((previous) => [created, ...previous]);
+      setCommentText('');
+    } catch (caught) {
+      setCommentError(getErrorMessage(caught));
+    } finally {
+      setCommentSubmitting(false);
+    }
+  };
+
+  const handleCopy = async (target: 'coordinates' | 'googleMaps', text: string) => {
+    let ok = true;
+    try {
+      await copyTextToClipboard(text);
+    } catch {
+      ok = false;
+    }
+    setCopyFeedback({ target, ok });
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyFeedback(null);
+      copyTimerRef.current = null;
+    }, 2500);
+  };
 
   useEffect(() => {
     const requestId = ++requestRef.current;
@@ -193,7 +329,11 @@ export function ErbDetailsPage({
     );
   }
 
-  const mapUrls = buildOpenStreetMapUrls(record);
+  const mapUrls = buildMapLinks(record);
+  const coordinatesCopied = copyFeedback?.target === 'coordinates' && copyFeedback.ok;
+  const googleMapsCopied = copyFeedback?.target === 'googleMaps' && copyFeedback.ok;
+  const coordinatesFailed = copyFeedback?.target === 'coordinates' && !copyFeedback.ok;
+  const googleMapsFailed = copyFeedback?.target === 'googleMaps' && !copyFeedback.ok;
 
   return (
     <div className="erb-details-page" id="erb-details-page">
@@ -381,6 +521,43 @@ export function ErbDetailsPage({
                 <Launch size={14} aria-hidden="true" />
               </a>
             </div>
+            <div className="erb-details-map__actions">
+              <Button
+                kind="tertiary"
+                size="sm"
+                renderIcon={coordinatesCopied ? CheckmarkOutline : Copy}
+                onClick={() =>
+                  void handleCopy('coordinates', mapUrls.coordinatesText)
+                }
+              >
+                {coordinatesCopied
+                  ? 'Coordenadas copiadas'
+                  : coordinatesFailed
+                    ? 'Falha ao copiar coordenadas'
+                    : 'Copiar coordenadas'}
+              </Button>
+              <Button
+                kind="tertiary"
+                size="sm"
+                renderIcon={googleMapsCopied ? CheckmarkOutline : Link}
+                onClick={() => void handleCopy('googleMaps', mapUrls.googleMapsUrl)}
+              >
+                {googleMapsCopied
+                  ? 'Link copiado'
+                  : googleMapsFailed
+                    ? 'Falha ao copiar link'
+                    : 'Copiar link do Google Maps'}
+              </Button>
+              <span className="cds--visually-hidden" role="status" aria-live="polite">
+                {copyFeedback
+                  ? copyFeedback.ok
+                    ? copyFeedback.target === 'coordinates'
+                      ? 'Coordenadas copiadas.'
+                      : 'Link do Google Maps copiado.'
+                    : 'Não foi possível copiar para a área de transferência.'
+                  : ''}
+              </span>
+            </div>
           </div>
         </section>
 
@@ -417,6 +594,100 @@ export function ErbDetailsPage({
               </DetailRow>
             </StructuredListBody>
           </StructuredListWrapper>
+        </section>
+
+        <section className="erb-details-card" aria-labelledby="erb-details-comentarios">
+          <div className="erb-details-card__header erb-details-card__header--split">
+            <div>
+              <h2 id="erb-details-comentarios" className="erb-details-card__title">
+                Comentários
+              </h2>
+              <p className="erb-details-card__desc">
+                Histórico de anotações e ocorrências desta estação.
+              </p>
+            </div>
+            <span className="erb-details-comments__count">
+              {comments.length} {comments.length === 1 ? 'comentário' : 'comentários'}
+            </span>
+          </div>
+          <div className="erb-details-comments">
+            <form className="erb-details-comment-form" onSubmit={(event) => void handleAddComment(event)} noValidate>
+              <TextArea
+                id="erb-comment-input"
+                labelText="Novo comentário"
+                placeholder="Escreva um comentário sobre a estação..."
+                value={commentText}
+                onChange={(event) => {
+                  setCommentText(event.target.value);
+                  if (commentError) {
+                    setCommentError(null);
+                  }
+                }}
+                invalid={Boolean(commentError)}
+                invalidText={commentError ?? undefined}
+                rows={3}
+                maxCount={1000}
+                maxLength={1000}
+                enableCounter
+                disabled={commentSubmitting}
+              />
+              <div className="erb-details-comment-form__actions">
+                <Button
+                  type="submit"
+                  kind="primary"
+                  size="md"
+                  renderIcon={Add}
+                  disabled={commentSubmitting || commentText.trim() === ''}
+                >
+                  {commentSubmitting ? 'Adicionando...' : 'Adicionar comentário'}
+                </Button>
+              </div>
+            </form>
+
+            {commentsError && !commentsLoading && (
+              <div className="erb-details-comments__error">
+                <InlineNotification
+                  kind="error"
+                  lowContrast
+                  hideCloseButton
+                  title="Não foi possível carregar os comentários"
+                  subtitle={commentsError}
+                />
+                <Button
+                  kind="tertiary"
+                  size="sm"
+                  renderIcon={Renew}
+                  onClick={() => setCommentsReloadToken((token) => token + 1)}
+                >
+                  Tentar novamente
+                </Button>
+              </div>
+            )}
+
+            {commentsLoading && comments.length === 0 ? (
+              <div className="erb-details-comments__loading" aria-busy="true">
+                <SkeletonText paragraph lineCount={2} />
+              </div>
+            ) : comments.length === 0 && !commentsError ? (
+              <p className="erb-details-comments__empty">Nenhum comentário registrado ainda.</p>
+            ) : comments.length > 0 ? (
+              <ul className="erb-comment-list" aria-label="Comentários">
+                {comments.map((comment) => (
+                  <li key={comment.id} className="erb-comment">
+                    <div className="erb-comment__header">
+                      <span className="erb-comment__author">
+                        {comment.autor || 'Usuário'}
+                      </span>
+                      <span className="erb-comment__date">
+                        {formatDateTime(comment.criadoEm)}
+                      </span>
+                    </div>
+                    <p className="erb-comment__text">{comment.texto}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         </section>
 
         </div>

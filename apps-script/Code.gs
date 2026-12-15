@@ -139,6 +139,12 @@ var ERB_CONFIG_HEADERS_ = ['tipo', 'valor', 'criadoEm'];
 var ERB_CONFIG_WIDTHS_ = [150, 280, 200];
 var ERB_OPTION_MAX_LENGTH_ = 60;
 
+var ERB_COMMENT_SHEET_NAME_ = 'Comentarios';
+var ERB_COMMENT_HEADERS_ = ['id', 'erbId', 'autor', 'texto', 'criadoEm'];
+var ERB_COMMENT_WIDTHS_ = [100, 110, 220, 500, 190];
+var ERB_COMMENT_MAX_LENGTH_ = 1000;
+var ERB_COMMENT_COUNTER_KEY_ = 'ERB_LAST_COMMENT_ID';
+
 var ERB_STATUS_COLORS_ = {
   'Ativa': { background: '#defbe6', font: '#0e6027' },
   'Em manutenção': { background: '#fcf4d6', font: '#684e00' },
@@ -484,6 +490,60 @@ function importarErbs(itens) {
       }
 
       return { registros: records, erros: errors };
+    });
+  });
+}
+
+/**
+ * Lista os comentários de uma ERB, do mais recente para o mais antigo.
+ * @param {string} erbId Código interno da ERB (ex.: "ERB-0001").
+ * @returns {{ok: boolean, data?: Object[], error?: Object}}
+ */
+function listarComentarios(erbId) {
+  return runSafely_(function () {
+    return withLock_(function () {
+      var id = requireId_(erbId);
+      var dbSheet = getDatabaseSheet_();
+      if (findRowIndex_(dbSheet, id) === -1) {
+        throw new AppError_('NOT_FOUND', 'ERB não encontrada. Ela pode ter sido excluída por outro usuário.');
+      }
+      var sheet = getCommentsSheet_();
+      return readCommentsByErb_(sheet, id);
+    });
+  });
+}
+
+/**
+ * Adiciona um comentário a uma ERB existente.
+ * @param {string} erbId Código interno da ERB.
+ * @param {string} texto Texto do comentário (até 1000 caracteres).
+ * @returns {{ok: boolean, data?: Object, error?: Object}}
+ */
+function adicionarComentario(erbId, texto) {
+  return runSafely_(function () {
+    return withLock_(function () {
+      var id = requireId_(erbId);
+      var dbSheet = getDatabaseSheet_();
+      if (findRowIndex_(dbSheet, id) === -1) {
+        throw new AppError_('NOT_FOUND', 'ERB não encontrada. Ela pode ter sido excluída por outro usuário.');
+      }
+      var content = normalizeCommentText_(texto);
+      var sheet = getCommentsSheet_();
+      var comment = {
+        id: reserveCommentId_(sheet),
+        erbId: id,
+        autor: getCurrentUserEmail_(),
+        texto: content,
+        criadoEm: new Date().toISOString()
+      };
+      appendCommentRow_(sheet, [
+        toSheetText_(comment.id),
+        toSheetText_(comment.erbId),
+        toSheetText_(comment.autor),
+        toSheetText_(comment.texto),
+        toSheetText_(comment.criadoEm)
+      ]);
+      return comment;
     });
   });
 }
@@ -882,6 +942,169 @@ function attachConfigUsage_(options) {
     status: options.status,
     uso: usage
   };
+}
+
+/* ========================================================================== */
+/* Planilha de comentários das ERBs                                           */
+/* ========================================================================== */
+
+function getCommentsSheet_() {
+  var spreadsheet = getSpreadsheet_();
+  var sheet = spreadsheet.getSheetByName(ERB_COMMENT_SHEET_NAME_);
+
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(ERB_COMMENT_SHEET_NAME_);
+    initializeCommentsSheet_(sheet);
+    return sheet;
+  }
+
+  var lastRow = sheet.getLastRow();
+  var lastColumn = sheet.getLastColumn();
+  var currentHeaders = lastColumn > 0
+    ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function (value) { return String(value || '').trim(); })
+    : [];
+  var hasAnyHeader = currentHeaders.some(function (value) { return value !== ''; });
+
+  if (!hasAnyHeader && lastRow === 0) {
+    initializeCommentsSheet_(sheet);
+    return sheet;
+  }
+
+  if (!headersMatchList_(currentHeaders, ERB_COMMENT_HEADERS_)) {
+    if (lastRow <= 1) {
+      initializeCommentsSheet_(sheet);
+      return sheet;
+    }
+    throw new AppError_(
+      'CONFIG_ERROR',
+      'A aba "' + ERB_COMMENT_SHEET_NAME_ + '" da planilha possui colunas diferentes do esperado.'
+    );
+  }
+
+  return sheet;
+}
+
+function initializeCommentsSheet_(sheet) {
+  var maxRows = Math.max(sheet.getMaxRows(), 2);
+
+  if (sheet.getLastColumn() > 0) {
+    sheet.getRange(1, 1, 1, sheet.getLastColumn()).clearContent();
+  }
+
+  sheet.getRange(1, 1, 1, ERB_COMMENT_HEADERS_.length)
+    .setValues([ERB_COMMENT_HEADERS_])
+    .setBackground('#161616')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold')
+    .setFontFamily('IBM Plex Sans')
+    .setFontSize(10)
+    .setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 36);
+  sheet.setFrozenRows(1);
+
+  for (var w = 0; w < ERB_COMMENT_WIDTHS_.length; w++) {
+    sheet.setColumnWidth(w + 1, ERB_COMMENT_WIDTHS_[w]);
+  }
+  sheet.getRange(2, 1, maxRows - 1, ERB_COMMENT_HEADERS_.length).setNumberFormat('@');
+}
+
+function appendCommentRow_(sheet, rowValues) {
+  var targetRow = Math.max(sheet.getLastRow() + 1, 2);
+  var maxRows = sheet.getMaxRows();
+  if (targetRow > maxRows) {
+    var extraRows = Math.max(targetRow - maxRows, 50);
+    sheet.insertRowsAfter(maxRows, extraRows);
+    sheet.getRange(maxRows + 1, 1, extraRows, ERB_COMMENT_HEADERS_.length).setNumberFormat('@');
+  }
+  sheet.getRange(targetRow, 1, 1, ERB_COMMENT_HEADERS_.length).setValues([rowValues]);
+}
+
+function reserveCommentId_(sheet) {
+  var lastRow = sheet.getLastRow();
+  var maxExisting = 0;
+  if (lastRow >= 2) {
+    var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      var match = /^COM-(\d+)$/.exec(toText_(ids[i][0]).trim());
+      if (match) {
+        maxExisting = Math.max(maxExisting, parseInt(match[1], 10));
+      }
+    }
+  }
+
+  var properties = PropertiesService.getScriptProperties();
+  var lastIssued = parseInt(properties.getProperty(ERB_COMMENT_COUNTER_KEY_) || '0', 10);
+  if (!isFinite(lastIssued) || lastIssued < 0) {
+    lastIssued = 0;
+  }
+  var next = Math.max(maxExisting, lastIssued) + 1;
+  properties.setProperty(ERB_COMMENT_COUNTER_KEY_, String(next));
+  return 'COM-' + String(next).padStart(4, '0');
+}
+
+function normalizeCommentText_(value) {
+  var text = toText_(value).replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (text === '') {
+    throw new AppError_('VALIDATION_ERROR', 'Escreva um comentário antes de enviar.', {
+      texto: 'Informe um comentário.'
+    });
+  }
+  if (text.length > ERB_COMMENT_MAX_LENGTH_) {
+    throw new AppError_(
+      'VALIDATION_ERROR',
+      'O comentário deve ter no máximo ' + ERB_COMMENT_MAX_LENGTH_ + ' caracteres.',
+      { texto: 'Use no máximo ' + ERB_COMMENT_MAX_LENGTH_ + ' caracteres.' }
+    );
+  }
+  return text;
+}
+
+function rowToComment_(row) {
+  return {
+    id: fromSheetText_(row[0]),
+    erbId: fromSheetText_(row[1]),
+    autor: fromSheetText_(row[2]),
+    texto: fromSheetText_(row[3]),
+    criadoEm: toIsoText_(fromSheetText_(row[4]))
+  };
+}
+
+function readCommentsByErb_(sheet, erbId) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return [];
+  }
+  var rows = sheet.getRange(2, 1, lastRow - 1, ERB_COMMENT_HEADERS_.length).getValues();
+  var comments = [];
+  for (var i = 0; i < rows.length; i++) {
+    if (toText_(rows[i][0]) === '') {
+      continue;
+    }
+    var comment = rowToComment_(rows[i]);
+    if (comment.erbId === erbId) {
+      comments.push(comment);
+    }
+  }
+  comments.sort(function (a, b) {
+    var byDate = b.criadoEm.localeCompare(a.criadoEm);
+    if (byDate !== 0) {
+      return byDate;
+    }
+    return b.id.localeCompare(a.id, 'pt-BR', { numeric: true });
+  });
+  return comments;
+}
+
+function getCurrentUserEmail_() {
+  try {
+    var user = Session.getActiveUser();
+    if (user && typeof user.getEmail === 'function') {
+      return toText_(user.getEmail()).trim();
+    }
+  } catch (err) {
+    // Sem usuário ativo disponível: o comentário fica sem autor identificado.
+  }
+  return '';
 }
 
 function requireConfigType_(tipo) {

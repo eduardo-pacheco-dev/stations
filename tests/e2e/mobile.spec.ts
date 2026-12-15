@@ -129,7 +129,7 @@ test.describe('Layout responsivo (mobile)', () => {
     await expect(details).toBeVisible();
     await expect(page.locator('.erb-details__title')).toHaveText('UDI-0022');
     await expect(details).toContainText('End ID END-0022');
-    await expect(page.locator('.erb-details-card')).toHaveCount(6);
+    await expect(page.locator('.erb-details-card')).toHaveCount(7);
     await expect(page.locator('#erb-details-page .erb-details-map iframe')).toHaveAttribute(
       'src',
       /openstreetmap\.org\/export\/embed\.html/

@@ -1,4 +1,5 @@
 import type {
+  ErbComment,
   ErbConfigWithUsage,
   ErbImportBatchItem,
   ErbImportResult,
@@ -15,6 +16,8 @@ export interface ErbApi {
   listarErbs(): Promise<ErbRecord[]>;
   consultarErbs(consulta: ErbQuery): Promise<ErbQueryResult>;
   obterErb(id: string): Promise<ErbRecord>;
+  listarComentarios(erbId: string): Promise<ErbComment[]>;
+  adicionarComentario(erbId: string, texto: string): Promise<ErbComment>;
   criarErb(input: ErbInput): Promise<ErbRecord>;
   atualizarErb(id: string, input: ErbInput): Promise<ErbRecord>;
   excluirErb(id: string): Promise<{ id: string }>;
@@ -149,6 +152,12 @@ const gasApi: ErbApi = {
   },
   obterErb(id) {
     return callServer<ErbRecord>('obterErb', id);
+  },
+  listarComentarios(erbId) {
+    return callServer<ErbComment[]>('listarComentarios', erbId);
+  },
+  adicionarComentario(erbId, texto) {
+    return callServer<ErbComment>('adicionarComentario', erbId, texto);
   },
   criarErb(input) {
     return callServer<ErbRecord>('criarErb', input);

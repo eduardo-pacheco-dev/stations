@@ -404,6 +404,13 @@ function createApp(options = {}) {
     getScriptTimeZone() {
       return 'America/Sao_Paulo';
     },
+    getActiveUser() {
+      return {
+        getEmail() {
+          return 'teste@aflengenharia.com';
+        },
+      };
+    },
   };
 
   const sandbox = {
@@ -1568,6 +1575,83 @@ test('consultarErbs pagina, filtra, ordena e resume no servidor sem devolver tod
   const defaults = app.consultarErbs({ pagina: -5, tamanhoPagina: 999 });
   assert.equal(defaults.data.paginacao.pagina, 1);
   assert.equal(defaults.data.paginacao.tamanhoPagina, 10);
+});
+
+test('comentários são persistidos por ERB na aba Comentarios com validação e neutralização de fórmulas', () => {
+  const app = createApp();
+  const first = app.criarErb(validInput({ siteId: 'SPO-0001', endId: 'END-0001' }));
+  const second = app.criarErb(validInput({ siteId: 'SPO-0002', endId: 'END-0002' }));
+  assert.equal(first.ok, true, JSON.stringify(first.error));
+  assert.equal(second.ok, true, JSON.stringify(second.error));
+
+  const initial = app.listarComentarios(first.data.id);
+  assert.equal(initial.ok, true, JSON.stringify(initial.error));
+  assert.deepEqual(plain(initial.data), []);
+
+  const sheet = app.__state.spreadsheets[0].getSheetByName('Comentarios');
+  assert.ok(sheet, 'A aba Comentarios deve existir após a primeira consulta');
+  assert.deepEqual(sheet.getRange(1, 1, 1, 5).getValues()[0], plain(app.ERB_COMMENT_HEADERS_));
+  assert.equal(sheet.frozenRows, 1);
+
+  const added = app.adicionarComentario(first.data.id, '  Primeira linha\r\nSegunda linha  ');
+  assert.equal(added.ok, true, JSON.stringify(added.error));
+  assert.equal(added.data.id, 'COM-0001');
+  assert.equal(added.data.erbId, first.data.id);
+  assert.equal(added.data.autor, 'teste@aflengenharia.com');
+  assert.equal(added.data.texto, 'Primeira linha\nSegunda linha');
+  assert.match(added.data.criadoEm, /^\d{4}-\d{2}-\d{2}T/);
+
+  const dangerous = app.adicionarComentario(
+    first.data.id,
+    '=HYPERLINK("https://example.com","clique")'
+  );
+  assert.equal(dangerous.ok, true, JSON.stringify(dangerous.error));
+  assert.equal(dangerous.data.id, 'COM-0002');
+
+  const raw = sheet.getRange(2, 1, sheet.getLastRow() - 1, 5).getValues();
+  assert.equal(raw[0][0], 'COM-0001');
+  assert.equal(raw[0][1], first.data.id);
+  assert.equal(raw[0][2], 'teste@aflengenharia.com');
+  assert.equal(raw[0][3], 'Primeira linha\nSegunda linha');
+  assert.equal(raw[1][3], "'=HYPERLINK(\"https://example.com\",\"clique\")");
+
+  // Os comentários são isolados por ERB e ordenados do mais recente para o mais antigo.
+  assert.deepEqual(plain(app.listarComentarios(second.data.id).data), []);
+  assert.equal(app.adicionarComentario(second.data.id, 'Comentário da segunda ERB').ok, true);
+  const firstList = app.listarComentarios(first.data.id);
+  assert.equal(firstList.ok, true, JSON.stringify(firstList.error));
+  assert.deepEqual(plain(firstList.data.map((comment) => comment.id)), ['COM-0002', 'COM-0001']);
+  assert.equal(firstList.data[0].texto, '=HYPERLINK("https://example.com","clique")');
+  assert.equal(firstList.data[1].texto, 'Primeira linha\nSegunda linha');
+  assert.equal(app.listarComentarios(second.data.id).data.length, 1);
+
+  // Validação de texto vazio, tamanho e ERB inexistente.
+  const empty = app.adicionarComentario(first.data.id, '   \n  ');
+  assert.equal(empty.ok, false);
+  assert.equal(empty.error.code, 'VALIDATION_ERROR');
+  assert.ok(empty.error.fields.texto);
+
+  const tooLong = app.adicionarComentario(first.data.id, 'x'.repeat(1001));
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.error.code, 'VALIDATION_ERROR');
+  assert.ok(tooLong.error.fields.texto);
+
+  const exact = app.adicionarComentario(first.data.id, 'y'.repeat(1000));
+  assert.equal(exact.ok, true, JSON.stringify(exact.error));
+  assert.equal(exact.data.texto.length, 1000);
+
+  const missingList = app.listarComentarios('ERB-9999');
+  assert.equal(missingList.ok, false);
+  assert.equal(missingList.error.code, 'NOT_FOUND');
+  const missingAdd = app.adicionarComentario('ERB-9999', 'Comentário');
+  assert.equal(missingAdd.ok, false);
+  assert.equal(missingAdd.error.code, 'NOT_FOUND');
+
+  // Após excluir a ERB, os comentários dela não ficam acessíveis.
+  assert.equal(app.excluirErb(second.data.id).ok, true);
+  const afterDelete = app.listarComentarios(second.data.id);
+  assert.equal(afterDelete.ok, false);
+  assert.equal(afterDelete.error.code, 'NOT_FOUND');
 });
 
 test('importarErbs grava linhas válidas em bloco, gera IDs sequenciais e reporta erros por linha', () => {

@@ -285,6 +285,66 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
   });
 
+  test('copia coordenadas e link do Google Maps na página de detalhes', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.locator('.erb-name-link').first().click();
+    await expect(page.locator('.erb-details__title')).toHaveText('UDI-0022');
+
+    const map = page.locator('#erb-details-page .erb-details-map');
+    await map.getByRole('button', { name: 'Copiar coordenadas' }).click();
+    await expect(map.getByRole('button', { name: 'Coordenadas copiadas' })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe('-18.918600, -48.277200');
+
+    await map.getByRole('button', { name: 'Copiar link do Google Maps' }).click();
+    await expect(map.getByRole('button', { name: 'Link copiado' })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe('https://www.google.com/maps/search/?api=1&query=-18.918600,-48.277200');
+  });
+
+  test('adiciona comentários na página de detalhes e persiste após recarregar', async ({ page }) => {
+    const row = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });
+    await row.locator('.erb-name-link').click();
+    await expect(page.locator('.erb-details__title')).toHaveText('CPS-0003');
+
+    const commentsCard = page.locator('#erb-details-page .erb-details-card', {
+      has: page.getByRole('heading', { name: 'Comentários', exact: true }),
+    });
+    await expect(commentsCard).toContainText(
+      'Substituição do módulo de energia agendada para 18/12/2026.'
+    );
+    await expect(commentsCard.locator('.erb-comment')).toHaveCount(1);
+    await expect(commentsCard).toContainText('1 comentário');
+
+    await page.locator('#erb-comment-input').fill('   ');
+    await expect(
+      commentsCard.getByRole('button', { name: 'Adicionar comentário' })
+    ).toBeDisabled();
+
+    await page
+      .locator('#erb-comment-input')
+      .fill('Torre vistoriada e liberada para operação.');
+    await commentsCard.getByRole('button', { name: 'Adicionar comentário' }).click();
+    await expect(commentsCard.locator('.erb-comment')).toHaveCount(2);
+    await expect(commentsCard.locator('.erb-comment').first()).toContainText(
+      'Torre vistoriada e liberada para operação.'
+    );
+    await expect(commentsCard).toContainText('2 comentários');
+    await expect(page.locator('#erb-comment-input')).toHaveValue('');
+
+    await page.reload();
+    await expect(page.locator('.erb-details__title')).toHaveText('CPS-0003');
+    const reloadedComments = page.locator('#erb-details-page .erb-details-card', {
+      has: page.getByRole('heading', { name: 'Comentários', exact: true }),
+    });
+    await expect(reloadedComments.locator('.erb-comment')).toHaveCount(2);
+    await expect(reloadedComments.locator('.erb-comment').first()).toContainText(
+      'Torre vistoriada e liberada para operação.'
+    );
+  });
+
   test('edita Site ID, End ID e status pelos detalhes e atualiza lista e resumo', async ({ page }) => {
     const row = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });
     await expect(row).toContainText('CPS-0003');

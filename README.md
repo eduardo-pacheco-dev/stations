@@ -23,7 +23,7 @@ Sistema CRUD para **Estações Rádio Base (ERBs)** feito com **React + TypeScri
 - **Resumo** em tiles: total de ERBs, ativas, em manutenção e inativas (com planejadas e percentuais).
 - **Cadastro e edição** em modal com seções (Identificação, Localização, Dados técnicos), validação campo a campo, máscara de CEP, contador de caracteres e prevenção de envio duplicado.
 - **Busca automática de endereço:** ao digitar um CEP completo o endereço é preenchido pelo ViaCEP; ao sair dos campos de latitude/longitude com ambas válidas, o endereço é preenchido pelo Photon/OpenStreetMap. A busca é assíncrona, cancelável, com cache em memória e avisos que nunca bloqueiam o preenchimento manual.
-- **Página de detalhes da estação** (`#estacoes/ERB-0001`): página dedicada e responsiva com identificação, localização, **mapa OpenStreetMap** com marcador nas coordenadas da ERB, dados técnicos, observações e timestamps, além de ações para voltar à listagem, editar e excluir. O endereço pode ser recarregado ou compartilhado diretamente; o mapa também oferece link para abrir no OpenStreetMap.
+- **Página de detalhes da estação** (`#estacoes/ERB-0001`): página dedicada e responsiva com identificação, localização, **mapa OpenStreetMap** com marcador nas coordenadas da ERB, dados técnicos, **seção de comentários** (histórico de anotações por ERB, com adição de novos comentários), observações e timestamps, além de ações para voltar à listagem, editar e excluir. O endereço pode ser recarregado ou compartilhado diretamente; o mapa oferece link para abrir no OpenStreetMap e botões para copiar as coordenadas e o link do Google Maps do local. Os comentários são persistidos na aba `Comentarios` da planilha, com autor (e-mail do usuário ativo quando disponível), data/hora e limite de 1000 caracteres.
 - **Exclusão** com modal de confirmação e aviso de ação irreversível.
 - **Estados** de carregamento (skeleton), erro com nova tentativa, base vazia e busca sem resultados.
 - **Notificações** (toasts) de sucesso e erro, acessíveis por teclado.
@@ -59,8 +59,8 @@ Sistema CRUD para **Estações Rádio Base (ERBs)** feito com **React + TypeScri
 ### Fluxo de dados
 
 1. O navegador abre o web app; `doGet()` devolve `Index.html` (JS, CSS e fontes em um só arquivo).
-2. O front-end chama `google.script.run.consultarErbs` para obter apenas a página atual da listagem (com busca, filtros, ordenação, paginação e resumo resolvidos no servidor), `criarErb/atualizarErb/excluirErb`, `importarErbs` (lotes da importação em massa) e, para as listas configuráveis, `obterConfiguracoes/adicionarOpcao/removerOpcao` (que também devolvem a contagem de uso por opção). A função `listarErbs` continua disponível na API para leitura completa quando necessário, mas não é usada pela listagem principal.
-3. O backend valida e normaliza os dados, adquire um `LockService` lock e grava/lê as abas `ERBs` e `Configuracoes` da planilha.
+2. O front-end chama `google.script.run.consultarErbs` para obter apenas a página atual da listagem (com busca, filtros, ordenação, paginação e resumo resolvidos no servidor), `criarErb/atualizarErb/excluirErb`, `obterErb`, `listarComentarios/adicionarComentario`, `importarErbs` (lotes da importação em massa) e, para as listas configuráveis, `obterConfiguracoes/adicionarOpcao/removerOpcao` (que também devolvem a contagem de uso por opção). A função `listarErbs` continua disponível na API para leitura completa quando necessário, mas não é usada pela listagem principal.
+3. O backend valida e normaliza os dados, adquire um `LockService` lock e grava/lê as abas `ERBs`, `Configuracoes` e `Comentarios` da planilha.
 4. As funções públicas retornam sempre um envelope `{ ok: true, data }` ou `{ ok: false, error: { code, message, fields } }`; o front-end converte `error.fields` em erros por campo do formulário.
 5. A navegação entre **Estações** e **Configurações** usa o hash da URL (`#estacoes` / `#configuracoes`), sem roteador externo.
 6. No formulário, o navegador consulta diretamente o **ViaCEP** (CEP) e o **Photon/OpenStreetMap** (coordenadas) para preencher o endereço; nenhum desses serviços exige chave de API.
@@ -92,7 +92,7 @@ A planilha é escolhida nesta ordem:
 2. Planilha vinculada ao script, quando o script é container-bound;
 3. Planilha **“Base de ERBs — Gestão de Estações”**, criada automaticamente na primeira execução no Drive do deployador e registrada na Script Property `ERB_SPREADSHEET_ID`.
 
-A planilha contém duas abas gerenciadas pelo app: `ERBs` (registros) e `Configuracoes` (listas configuráveis). A aba `ERBs` é criada com cabeçalho estilizado, linha congelada, validações de lista, formatação condicional de status e colunas de texto formatadas como texto puro. O contador de códigos fica em `ERB_LAST_ID` e nunca reutiliza um código após exclusão (o próximo é `max(maior ID existente, contador) + 1`).
+A planilha contém três abas gerenciadas pelo app: `ERBs` (registros), `Configuracoes` (listas configuráveis) e `Comentarios` (comentários por ERB, com colunas `id`, `erbId`, `autor`, `texto` e `criadoEm`; criada automaticamente na primeira consulta de comentários). A aba `ERBs` é criada com cabeçalho estilizado, linha congelada, validações de lista, formatação condicional de status e colunas de texto formatadas como texto puro. O contador de códigos fica em `ERB_LAST_ID` e nunca reutiliza um código após exclusão (o próximo é `max(maior ID existente, contador) + 1`).
 
 | Coluna | Campo | Observações |
 | --- | --- | --- |
