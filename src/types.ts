@@ -6,12 +6,24 @@ export interface ErbConfig {
   status: string[];
 }
 
+export interface ErbConfigUsage {
+  operadora: Record<string, number>;
+  tecnologia: Record<string, number>;
+  status: Record<string, number>;
+}
+
+export interface ErbConfigWithUsage extends ErbConfig {
+  uso: ErbConfigUsage;
+}
+
 export interface ErbInput {
   siteId: string;
   endId: string;
   operadora: string;
   tecnologia: string;
   status: string;
+  detentora: string;
+  idDetentora: string;
   logradouro: string;
   numero: string;
   cidade: string;
@@ -30,6 +42,30 @@ export interface ErbRecord extends ErbInput {
   id: string;
   criadoEm: string;
   atualizadoEm: string;
+}
+
+export interface ErbImportBatchItem {
+  linha: number;
+  dados: ErbInput;
+}
+
+export interface ErbImportRowError {
+  linha: number;
+  siteId: string;
+  endId: string;
+  mensagem: string;
+  campos?: Record<string, string> | null;
+}
+
+export interface ErbImportResult {
+  registros: ErbRecord[];
+  erros: ErbImportRowError[];
+}
+
+export interface ErbImportRow {
+  /** Número da linha no arquivo (o cabeçalho é a linha 1). */
+  linha: number;
+  dados: ErbFormValues;
 }
 
 /** Todos os campos do formulário são mantidos como texto durante a edição. */
@@ -52,6 +88,8 @@ export type ErbSortKey =
   | 'endId'
   | 'operadora'
   | 'tecnologia'
+  | 'detentora'
+  | 'idDetentora'
   | 'cidade'
   | 'uf'
   | 'status'
@@ -76,4 +114,28 @@ export interface ErbSummary {
   planejadas: number;
   percentualAtivas: number;
   percentualManutencao: number;
+}
+
+export interface ErbQuery {
+  busca: string;
+  status: string;
+  operadora: string;
+  uf: string;
+  ordenarPor: ErbSortKey;
+  direcao: SortDirection;
+  pagina: number;
+  tamanhoPagina: number;
+}
+
+export interface ErbPagination {
+  pagina: number;
+  tamanhoPagina: number;
+  totalItens: number;
+  totalPaginas: number;
+}
+
+export interface ErbQueryResult {
+  registros: ErbRecord[];
+  paginacao: ErbPagination;
+  resumo: ErbSummary;
 }

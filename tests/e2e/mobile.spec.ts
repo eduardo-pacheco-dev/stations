@@ -103,6 +103,26 @@ test.describe('Layout responsivo (mobile)', () => {
     await expect(page).toHaveURL(/#estacoes$/);
   });
 
+  test('abre a página de importação pelo cabeçalho sem rolagem horizontal', async ({ page }) => {
+    await page.locator('.erb-header').getByRole('button', { name: 'Importar dados' }).click();
+    await expect(page.locator('.erb-page__title')).toHaveText('Importar dados em massa');
+    await expect(page).toHaveURL(/#importar$/);
+    await expect(page.locator('.erb-import-grid')).toBeVisible();
+    await expect(page.locator('.erb-import-status__tag')).toHaveText('Aguardando arquivo');
+    await expect(page.locator('.erb-import-uploader')).toBeVisible();
+    await expect(page.locator('.erb-import-help')).toBeVisible();
+
+    const overflow = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(overflow.scrollWidth).toBe(overflow.innerWidth);
+
+    await page.getByRole('button', { name: 'Voltar para estações' }).click();
+    await expect(page.locator('.erb-page__title')).toHaveText('Estações Rádio Base');
+    await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
+  });
+
   test('detalhes e exclusão funcionam em tela pequena', async ({ page }) => {
     await page.locator('.erb-name-link').first().click();
     await expect(page.locator('#erb-details-modal')).toBeVisible();

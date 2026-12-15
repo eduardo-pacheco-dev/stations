@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -17,6 +17,7 @@ import { ErbFormModal } from './components/ErbFormModal';
 import { ErbTable } from './components/ErbTable';
 import { ErbTableSkeleton } from './components/ErbTableSkeleton';
 import { ErbToolbar } from './components/ErbToolbar';
+import { ImportPage } from './components/ImportPage';
 import { StatsTiles } from './components/StatsTiles';
 import { ToastStack } from './components/ToastStack';
 import {
@@ -24,42 +25,67 @@ import {
   EMPTY_FILTERS,
   PAGE_SIZES,
 } from './constants';
-import {
-  filterErbs,
-  formatDateTime,
-  pluralize,
-  sortErbs,
-  summarizeErbs,
-} from './lib/erb';
+import { formatDateTime, pluralize } from './lib/erb';
 import { sanitizeFiltersWithConfig } from './lib/options';
 import { api, isMockMode } from './services/api';
 import { getErrorMessage } from './services/errors';
 import type {
-  ErbConfig,
+  ErbConfigWithUsage,
   ErbFilters,
+  ErbPagination,
   ErbRecord,
   ErbSortKey,
+  ErbSummary,
   SortDirection,
   ToastKind,
   ToastMessage,
 } from './types';
+
+const EMPTY_SUMMARY: ErbSummary = {
+  total: 0,
+  ativas: 0,
+  emManutencao: 0,
+  inativas: 0,
+  planejadas: 0,
+  percentualAtivas: 0,
+  percentualManutencao: 0,
+};
+
+const INITIAL_PAGINATION: ErbPagination = {
+  pagina: 1,
+  tamanhoPagina: PAGE_SIZES[0],
+  totalItens: 0,
+  totalPaginas: 1,
+};
 
 type FormModalState =
   | { mode: 'create'; record: null }
   | { mode: 'edit'; record: ErbRecord };
 
 function pageFromHash(): AppPage {
-  return window.location.hash.replace(/^#\/?/, '') === 'configuracoes'
-    ? 'configuracoes'
-    : 'estacoes';
+  const hash = window.location.hash.replace(/^#\/?/, '');
+  if (hash === 'configuracoes') {
+    return 'configuracoes';
+  }
+  if (hash === 'importar') {
+    return 'importar';
+  }
+  return 'estacoes';
 }
 
 export default function App() {
   const [activePage, setActivePage] = useState<AppPage>(() => pageFromHash());
   const [erbs, setErbs] = useState<ErbRecord[]>([]);
-  const [config, setConfig] = useState<ErbConfig | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<ErbSummary>(EMPTY_SUMMARY);
+  const [pagination, setPagination] = useState<ErbPagination>(INITIAL_PAGINATION);
+  const [config, setConfig] = useState<ErbConfigWithUsage | null>(null);
+  const [configLoading, setConfigLoading] = useState(true);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [querying, setQuerying] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<ErbFilters>({ ...EMPTY_FILTERS });
@@ -75,52 +101,165 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastIdRef = useRef(0);
+  const configRequestRef = useRef(0);
+  const listRequestRef = useRef(0);
+  const listLoadedRef = useRef(false);
+  const staleListRef = useRef(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
+  const loadConfig = useCallback(async (showLoading: boolean) => {
+    const requestId = ++configRequestRef.current;
+    if (showLoading) {
+      setConfigLoading(true);
+    }
     try {
-      const [records, loadedConfig] = await Promise.all([
-        api.listarErbs(),
-        api.obterConfiguracoes(),
-      ]);
-      setErbs(records);
-      setConfig(loadedConfig);
-      setFilters((previous) => sanitizeFiltersWithConfig(previous, loadedConfig));
+      const loaded = await api.obterConfiguracoes();
+      if (requestId !== configRequestRef.current) {
+        return;
+      }
+      setConfig(loaded);
+      setConfigError(null);
+      setFilters((previous) => sanitizeFiltersWithConfig(previous, loaded));
       setLastSyncedAt(new Date().toISOString());
     } catch (error) {
-      setLoadError(getErrorMessage(error));
+      if (requestId !== configRequestRef.current) {
+        return;
+      }
+      setConfigError(getErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (requestId === configRequestRef.current) {
+        setConfigLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadConfig(true);
+  }, [loadConfig]);
+
+  // A listagem busca no servidor apenas a página atual, já filtrada e ordenada.
+  useEffect(() => {
+    if (activePage !== 'estacoes') {
+      return;
+    }
+    const requestId = ++listRequestRef.current;
+    const firstLoad = !listLoadedRef.current;
+    if (firstLoad) {
+      setListLoading(true);
+    } else {
+      setQuerying(true);
+    }
+    setListError(null);
+
+    const timer = window.setTimeout(() => {
+      api
+        .consultarErbs({
+          busca: filters.busca,
+          status: filters.status,
+          operadora: filters.operadora,
+          uf: filters.uf,
+          ordenarPor: sort.key,
+          direcao: sort.direction,
+          pagina: page,
+          tamanhoPagina: pageSize,
+        })
+        .then((result) => {
+          if (requestId !== listRequestRef.current) {
+            return;
+          }
+          setErbs(result.registros);
+          setPagination(result.paginacao);
+          setSummary(result.resumo);
+          setListError(null);
+          listLoadedRef.current = true;
+          setListLoaded(true);
+          setLastSyncedAt(new Date().toISOString());
+          if (result.paginacao.pagina !== page) {
+            setPage(result.paginacao.pagina);
+          }
+        })
+        .catch((error) => {
+          if (requestId !== listRequestRef.current) {
+            return;
+          }
+          setListError(getErrorMessage(error));
+        })
+        .finally(() => {
+          if (requestId !== listRequestRef.current) {
+            return;
+          }
+          setListLoading(false);
+          setQuerying(false);
+        });
+    }, firstLoad ? 0 : 200);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activePage,
+    filters.busca,
+    filters.status,
+    filters.operadora,
+    filters.uf,
+    sort.key,
+    sort.direction,
+    page,
+    pageSize,
+    reloadToken,
+  ]);
 
   useEffect(() => {
     const handleHashChange = () => {
-      setActivePage(pageFromHash());
+      const nextPage = pageFromHash();
+      setActivePage(nextPage);
+      if (nextPage === 'configuracoes') {
+        void loadConfig(false);
+      }
+      if (nextPage === 'estacoes' && staleListRef.current) {
+        staleListRef.current = false;
+        setReloadToken((token) => token + 1);
+      }
       window.scrollTo({ top: 0 });
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, []);
+  }, [loadConfig]);
 
-  const navigate = useCallback((nextPage: AppPage) => {
-    const nextHash = `#${nextPage}`;
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-    }
-    setActivePage(nextPage);
-    window.scrollTo({ top: 0 });
-  }, []);
+  const navigate = useCallback(
+    (nextPage: AppPage) => {
+      const nextHash = `#${nextPage}`;
+      if (window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
+      }
+      setActivePage(nextPage);
+      if (nextPage === 'configuracoes') {
+        void loadConfig(false);
+      }
+      if (nextPage === 'estacoes' && staleListRef.current) {
+        staleListRef.current = false;
+        setReloadToken((token) => token + 1);
+      }
+      window.scrollTo({ top: 0 });
+    },
+    [loadConfig]
+  );
 
-  const handleConfigChange = useCallback((updated: ErbConfig) => {
+  const handleRefresh = useCallback(() => {
+    void loadConfig(false);
+    setReloadToken((token) => token + 1);
+  }, [loadConfig]);
+
+  const handleConfigChange = useCallback((updated: ErbConfigWithUsage) => {
     setConfig(updated);
     setFilters((previous) => sanitizeFiltersWithConfig(previous, updated));
     setPage(1);
+    setLastSyncedAt(new Date().toISOString());
+  }, []);
+
+  const handleImported = useCallback((records: ErbRecord[]) => {
+    if (records.length === 0) {
+      return;
+    }
+    // Os lotes importados serão buscados do servidor ao voltar para a listagem.
+    staleListRef.current = true;
     setLastSyncedAt(new Date().toISOString());
   }, []);
 
@@ -134,27 +273,27 @@ export default function App() {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
 
-  const summary = useMemo(() => summarizeErbs(erbs), [erbs]);
-
-  const filteredErbs = useMemo(() => filterErbs(erbs, filters), [erbs, filters]);
-
-  const sortedErbs = useMemo(
-    () => sortErbs(filteredErbs, sort.key, sort.direction),
-    [filteredErbs, sort]
-  );
-
-  const totalPages = Math.max(1, Math.ceil(sortedErbs.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const pageRecords = sortedErbs.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const loading = configLoading || listLoading || querying;
+  const loadError = listError ?? configError;
+  const pageRecords = erbs;
+  const currentPage = pagination.pagina;
 
   const detailsRecord = detailsId
     ? erbs.find((record) => record.id === detailsId) ?? null
     : null;
 
-  const showInitialSkeleton = loading && erbs.length === 0;
-  const showInitialError = !loading && loadError !== null && erbs.length === 0;
-  const showEmptyDatabase = !loading && loadError === null && erbs.length === 0;
-  const showNoResults = erbs.length > 0 && sortedErbs.length === 0;
+  const showInitialSkeleton =
+    activePage === 'estacoes' && !listLoaded && listError === null;
+  const showInitialError =
+    activePage === 'estacoes' && !listLoaded && listError !== null;
+  const showEmptyDatabase =
+    activePage === 'estacoes' && listLoaded && !listError && summary.total === 0;
+  const showNoResults =
+    activePage === 'estacoes' &&
+    listLoaded &&
+    !listError &&
+    summary.total > 0 &&
+    pageRecords.length === 0;
 
   const handleOpenCreate = () => {
     setFormModal({ mode: 'create', record: null });
@@ -167,7 +306,6 @@ export default function App() {
 
   const handleSaved = (saved: ErbRecord, mode: 'create' | 'edit') => {
     if (mode === 'create') {
-      setErbs((previous) => [...previous, saved]);
       setFilters({ ...EMPTY_FILTERS });
       setSort({ ...DEFAULT_SORT });
       setPage(1);
@@ -177,9 +315,6 @@ export default function App() {
         `Site ID ${saved.siteId} · End ID ${saved.endId} — adicionada com sucesso.`
       );
     } else {
-      setErbs((previous) =>
-        previous.map((record) => (record.id === saved.id ? saved : record))
-      );
       addToast(
         'success',
         'ERB atualizada',
@@ -187,12 +322,13 @@ export default function App() {
       );
     }
     setFormModal(null);
+    setReloadToken((token) => token + 1);
     setLastSyncedAt(new Date().toISOString());
   };
 
   const handleDeleted = (record: ErbRecord) => {
-    setErbs((previous) => previous.filter((item) => item.id !== record.id));
     setDeleteTarget(null);
+    setReloadToken((token) => token + 1);
     addToast(
       'success',
       'ERB excluída',
@@ -240,7 +376,7 @@ export default function App() {
         currentPage={activePage}
         loading={loading}
         onNavigate={navigate}
-        onRefresh={() => void loadData()}
+        onRefresh={handleRefresh}
       />
 
       <main id="main-content" className="erb-main" tabIndex={-1}>
@@ -248,14 +384,24 @@ export default function App() {
           {activePage === 'configuracoes' ? (
             <ConfigPage
               config={config}
-              erbs={erbs}
-              loading={loading}
-              loadError={loadError}
+              loading={configLoading}
+              loadError={configError}
               lastSyncedAt={lastSyncedAt}
               isMockMode={isMockMode}
-              onRetry={() => void loadData()}
+              onRetry={() => void loadConfig(true)}
               onConfigChange={handleConfigChange}
               notify={addToast}
+              onNavigateStations={() => navigate('estacoes')}
+            />
+          ) : activePage === 'importar' ? (
+            <ImportPage
+              config={config}
+              loading={configLoading}
+              loadError={configError}
+              lastSyncedAt={lastSyncedAt}
+              isMockMode={isMockMode}
+              onRetry={() => void loadConfig(true)}
+              onImported={handleImported}
               onNavigateStations={() => navigate('estacoes')}
             />
           ) : (
@@ -280,7 +426,7 @@ export default function App() {
                   kind="tertiary"
                   size="lg"
                   renderIcon={Renew}
-                  onClick={() => void loadData()}
+                  onClick={handleRefresh}
                   disabled={loading}
                 >
                   Atualizar
@@ -290,7 +436,7 @@ export default function App() {
                   size="lg"
                   renderIcon={Add}
                   onClick={handleOpenCreate}
-                  disabled={!config || loading}
+                  disabled={!config || configLoading || listLoading}
                 >
                   Nova ERB
                 </Button>
@@ -312,19 +458,19 @@ export default function App() {
               </div>
             </div>
 
-            {config && !showInitialSkeleton && !showInitialError && erbs.length > 0 && (
+            {config && !showInitialSkeleton && !showInitialError && summary.total > 0 && (
               <ErbToolbar
                 filters={filters}
                 config={config}
                 onChange={handleFiltersChange}
                 onClear={handleClearFilters}
-                resultCount={sortedErbs.length}
-                totalCount={erbs.length}
-                disabled={loading}
+                resultCount={pagination.totalItens}
+                totalCount={summary.total}
+                disabled={configLoading || listLoading}
               />
             )}
 
-            {loadError && erbs.length > 0 && (
+            {loadError && listLoaded && pageRecords.length > 0 && (
               <div className="erb-list-card__alert">
                 <InlineNotification
                   kind="error"
@@ -350,7 +496,7 @@ export default function App() {
                 <Button
                   kind="tertiary"
                   renderIcon={Renew}
-                  onClick={() => void loadData()}
+                  onClick={handleRefresh}
                 >
                   Tentar novamente
                 </Button>
@@ -397,10 +543,10 @@ export default function App() {
                       page={currentPage}
                       pageSize={pageSize}
                       pageSizes={PAGE_SIZES}
-                      totalItems={sortedErbs.length}
+                      totalItems={pagination.totalItens}
                       onChange={handlePageChange}
                       size="md"
-                      disabled={loading}
+                      disabled={listLoading || querying}
                       backwardText="Página anterior"
                       forwardText="Próxima página"
                       itemsPerPageText="Itens por página:"

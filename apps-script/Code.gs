@@ -22,8 +22,41 @@ var ERB_SPREADSHEET_NAME_ = 'Base de ERBs — Gestão de Estações';
 var ERB_STORAGE_KEY_ = 'ERB_SPREADSHEET_ID';
 var ERB_COUNTER_KEY_ = 'ERB_LAST_ID';
 var ERB_LOCK_TIMEOUT_MS_ = 20000;
+var ERB_IMPORT_BATCH_LIMIT_ = 50;
+var ERB_QUERY_PAGE_SIZES_ = [10, 20, 50];
+var ERB_QUERY_SORT_KEYS_ = [
+  'id', 'siteId', 'endId', 'operadora', 'tecnologia', 'status', 'detentora',
+  'idDetentora', 'cidade', 'uf', 'atualizadoEm'
+];
 
 var ERB_HEADERS_ = [
+  'id',
+  'siteId',
+  'endId',
+  'operadora',
+  'tecnologia',
+  'status',
+  'detentora',
+  'idDetentora',
+  'logradouro',
+  'numero',
+  'cidade',
+  'uf',
+  'cep',
+  'latitude',
+  'longitude',
+  'tipoEstrutura',
+  'altura',
+  'bandas',
+  'dataAtivacao',
+  'observacoes',
+  'criadoEm',
+  'atualizadoEm'
+];
+
+// Estrutura imediatamente anterior (20 colunas, sem detentora/idDetentora).
+// Abas existentes com esse cabeçalho recebem as duas novas colunas.
+var ERB_PREVIOUS_HEADERS_ = [
   'id',
   'siteId',
   'endId',
@@ -72,9 +105,9 @@ var ERB_LEGACY_HEADERS_ = [
 
 // Colunas (1-based) que armazenam texto e por isso recebem formato "@".
 // latitude (12), longitude (13) e altura (15) permanecem numéricas.
-var ERB_TEXT_COLUMNS_ = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 16, 17, 18, 19, 20];
+var ERB_TEXT_COLUMNS_ = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 19, 20, 21, 22];
 
-var ERB_COLUMN_WIDTHS_ = [100, 180, 150, 130, 110, 130, 230, 80, 160, 50, 100, 100, 100, 130, 80, 190, 120, 300, 190, 190];
+var ERB_COLUMN_WIDTHS_ = [100, 180, 150, 130, 110, 130, 200, 150, 230, 80, 160, 50, 100, 100, 100, 130, 80, 190, 120, 300, 190, 190];
 
 // Listas fixas (não editáveis pela página de configuração).
 var ERB_FIXED_OPTIONS_ = {
@@ -125,8 +158,8 @@ var ERB_LIST_VALIDATIONS_ = [
   { column: 4, configType: 'operadora' },
   { column: 5, configType: 'tecnologia' },
   { column: 6, configType: 'status' },
-  { column: 10, options: ERB_FIXED_OPTIONS_.uf },
-  { column: 14, options: ERB_FIXED_OPTIONS_.tipoEstrutura }
+  { column: 12, options: ERB_FIXED_OPTIONS_.uf },
+  { column: 16, options: ERB_FIXED_OPTIONS_.tipoEstrutura }
 ];
 
 /* ========================================================================== */
@@ -157,6 +190,67 @@ function listarErbs() {
     return withLock_(function () {
       var sheet = getDatabaseSheet_();
       return readAllErbs_(sheet);
+    });
+  });
+}
+
+/**
+ * Consulta paginada usada pela listagem principal. Os filtros, a ordenação, a
+ * paginação e o resumo são calculados no servidor; apenas a página solicitada
+ * (10, 20 ou 50 registros) é devolvida ao navegador.
+ *
+ * @param {Object} consulta {busca, status, operadora, uf, ordenarPor, direcao, pagina, tamanhoPagina}
+ * @returns {{ok: boolean, data?: {registros: Object[], paginacao: Object, resumo: Object}, error?: Object}}
+ */
+function consultarErbs(consulta) {
+  return runSafely_(function () {
+    return withLock_(function () {
+      var input = consulta && typeof consulta === 'object' && !Array.isArray(consulta) ? consulta : {};
+      var sheet = getDatabaseSheet_();
+      var records = readAllErbs_(sheet);
+
+      var pageSize = parseInt(input.tamanhoPagina, 10);
+      if (ERB_QUERY_PAGE_SIZES_.indexOf(pageSize) === -1) {
+        pageSize = ERB_QUERY_PAGE_SIZES_[0];
+      }
+      var page = parseInt(input.pagina, 10);
+      if (!isFinite(page) || page < 1) {
+        page = 1;
+      }
+      var sortKey = toText_(input.ordenarPor).trim();
+      if (ERB_QUERY_SORT_KEYS_.indexOf(sortKey) === -1) {
+        sortKey = 'atualizadoEm';
+      }
+      var direction = toText_(input.direcao).trim().toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+
+      var filters = {
+        busca: toText_(input.busca),
+        status: toText_(input.status).trim(),
+        operadora: toText_(input.operadora).trim(),
+        uf: toText_(input.uf).trim().toUpperCase()
+      };
+
+      var resumo = summarizeErbs_(records);
+      var filtered = filterErbs_(records, filters);
+      var sorted = sortErbs_(filtered, sortKey, direction);
+      var totalItens = sorted.length;
+      var totalPaginas = Math.max(1, Math.ceil(totalItens / pageSize));
+      if (page > totalPaginas) {
+        page = totalPaginas;
+      }
+      var start = (page - 1) * pageSize;
+      var pageRecords = sorted.slice(start, start + pageSize);
+
+      return {
+        registros: pageRecords,
+        paginacao: {
+          pagina: page,
+          tamanhoPagina: pageSize,
+          totalItens: totalItens,
+          totalPaginas: totalPaginas
+        },
+        resumo: resumo
+      };
     });
   });
 }
@@ -197,6 +291,8 @@ function criarErb(dados) {
         operadora: normalized.operadora,
         tecnologia: normalized.tecnologia,
         status: normalized.status,
+        detentora: normalized.detentora,
+        idDetentora: normalized.idDetentora,
         logradouro: normalized.logradouro,
         numero: normalized.numero,
         cidade: normalized.cidade,
@@ -247,6 +343,8 @@ function atualizarErb(id, dados) {
         operadora: normalized.operadora,
         tecnologia: normalized.tecnologia,
         status: normalized.status,
+        detentora: normalized.detentora,
+        idDetentora: normalized.idDetentora,
         logradouro: normalized.logradouro,
         numero: normalized.numero,
         cidade: normalized.cidade,
@@ -289,13 +387,115 @@ function excluirErb(id) {
 }
 
 /**
+ * Importa um lote de ERBs (usado pelo upload em massa).
+ * Cada item deve ter o formato { linha: number, dados: Object }. Linhas válidas
+ * são gravadas em bloco; linhas inválidas são devolvidas em "erros" com o
+ * número da linha e os erros por campo, sem interromper o lote.
+ *
+ * @param {Array<{linha: number, dados: Object}>} itens Lote com até 50 linhas.
+ * @returns {{ok: boolean, data?: {registros: Object[], erros: Object[]}, error?: Object}}
+ */
+function importarErbs(itens) {
+  return runSafely_(function () {
+    return withLock_(function () {
+      if (!Array.isArray(itens)) {
+        throw new AppError_('VALIDATION_ERROR', 'Lote de importação inválido.', {
+          _form: 'Lote de importação inválido.'
+        });
+      }
+      if (itens.length > ERB_IMPORT_BATCH_LIMIT_) {
+        throw new AppError_(
+          'VALIDATION_ERROR',
+          'O lote excede o limite de ' + ERB_IMPORT_BATCH_LIMIT_ + ' linhas.',
+          { _form: 'Lote muito grande.' }
+        );
+      }
+      if (itens.length === 0) {
+        return { registros: [], erros: [] };
+      }
+
+      var sheet = getDatabaseSheet_();
+      var options = readConfigOptions_(getConfigSheet_());
+      var now = new Date().toISOString();
+      var validItems = [];
+      var errors = [];
+
+      for (var i = 0; i < itens.length; i++) {
+        var item = itens[i] || {};
+        var line = parseInt(item.linha, 10);
+        if (!isFinite(line) || line < 1) {
+          line = i + 2;
+        }
+        var payload = item.dados;
+        var rawSiteId = payload && typeof payload === 'object' ? toText_(payload.siteId).trim() : '';
+        var rawEndId = payload && typeof payload === 'object' ? toText_(payload.endId).trim() : '';
+
+        try {
+          validItems.push({ linha: line, normalized: validateErbInput_(payload, options) });
+        } catch (err) {
+          if (!err || !err.isAppError) {
+            throw err;
+          }
+          errors.push({
+            linha: line,
+            siteId: rawSiteId,
+            endId: rawEndId,
+            mensagem: err.message,
+            campos: err.fields || null
+          });
+        }
+      }
+
+      var records = [];
+      if (validItems.length > 0) {
+        var ids = reserveErbIds_(sheet, validItems.length);
+        for (var v = 0; v < validItems.length; v++) {
+          var normalized = validItems[v].normalized;
+          records.push({
+            id: ids[v],
+            siteId: normalized.siteId,
+            endId: normalized.endId,
+            operadora: normalized.operadora,
+            tecnologia: normalized.tecnologia,
+            status: normalized.status,
+            detentora: normalized.detentora,
+            idDetentora: normalized.idDetentora,
+            logradouro: normalized.logradouro,
+            numero: normalized.numero,
+            cidade: normalized.cidade,
+            uf: normalized.uf,
+            cep: normalized.cep,
+            latitude: normalized.latitude,
+            longitude: normalized.longitude,
+            tipoEstrutura: normalized.tipoEstrutura,
+            altura: normalized.altura,
+            bandas: normalized.bandas,
+            dataAtivacao: normalized.dataAtivacao,
+            observacoes: normalized.observacoes,
+            criadoEm: now,
+            atualizadoEm: now
+          });
+        }
+
+        var targetRow = Math.max(sheet.getLastRow() + 1, 2);
+        ensureRowCapacity_(sheet, targetRow + records.length - 1);
+        var rows = records.map(function (record) { return recordToRow_(record); });
+        sheet.getRange(targetRow, 1, rows.length, ERB_HEADERS_.length).setValues(rows);
+      }
+
+      return { registros: records, erros: errors };
+    });
+  });
+}
+
+/**
  * Retorna as listas configuráveis (operadoras, tecnologias e status).
  * @returns {{ok: boolean, data?: {operadora: string[], tecnologia: string[], status: string[]}}}
  */
 function obterConfiguracoes() {
   return runSafely_(function () {
     return withLock_(function () {
-      return readConfigOptions_(getConfigSheet_());
+      return attachConfigUsage_(readConfigOptions_(getConfigSheet_()));
     });
   });
 }
@@ -317,7 +517,7 @@ function adicionarOpcao(tipo, valor) {
       appendConfigRows_(sheet, [[configType, toSheetText_(option), new Date().toISOString()]]);
       var updated = readConfigOptions_(sheet);
       refreshErbSheetForConfig_(configType, updated);
-      return updated;
+      return attachConfigUsage_(updated);
     });
   });
 }
@@ -365,7 +565,7 @@ function removerOpcao(tipo, valor) {
       sheet.deleteRow(rowIndex);
       var updated = readConfigOptions_(sheet);
       refreshErbSheetForConfig_(configType, updated);
-      return updated;
+      return attachConfigUsage_(updated);
     });
   });
 }
@@ -503,8 +703,13 @@ function getDatabaseSheet_() {
     return sheet;
   }
 
+  if (headersMatchPrevious_(currentHeaders)) {
+    migrateSheetToCurrent_(sheet, false);
+    return sheet;
+  }
+
   if (headersMatchLegacy_(currentHeaders)) {
-    migrateLegacySheet_(sheet);
+    migrateSheetToCurrent_(sheet, true);
     return sheet;
   }
 
@@ -657,6 +862,28 @@ function readConfigOptions_(sheet) {
   return result;
 }
 
+/**
+ * Anexa as listas configuráveis e a contagem de uso por opção (calculada sobre
+ * todas as ERBs) na resposta das APIs de configuração.
+ */
+function attachConfigUsage_(options) {
+  var records = readAllErbs_(getDatabaseSheet_());
+  var usage = { operadora: {}, tecnologia: {}, status: {} };
+  for (var i = 0; i < ERB_CONFIG_TYPES_.length; i++) {
+    var type = ERB_CONFIG_TYPES_[i];
+    for (var j = 0; j < records.length; j++) {
+      var value = records[j][type];
+      usage[type][value] = (usage[type][value] || 0) + 1;
+    }
+  }
+  return {
+    operadora: options.operadora,
+    tecnologia: options.tecnologia,
+    status: options.status,
+    uso: usage
+  };
+}
+
 function requireConfigType_(tipo) {
   var type = toText_(tipo).trim();
   if (ERB_CONFIG_TYPES_.indexOf(type) === -1) {
@@ -768,6 +995,10 @@ function headersMatch_(currentHeaders) {
   return headersMatchList_(currentHeaders, ERB_HEADERS_);
 }
 
+function headersMatchPrevious_(currentHeaders) {
+  return headersMatchList_(currentHeaders, ERB_PREVIOUS_HEADERS_);
+}
+
 function headersMatchLegacy_(currentHeaders) {
   return headersMatchList_(currentHeaders, ERB_LEGACY_HEADERS_);
 }
@@ -807,13 +1038,22 @@ function initializeSheet_(sheet) {
 }
 
 /**
- * Migra uma aba da versão anterior ("nome", sem "endId") preservando os dados:
- * insere a coluna C (endId), renomeia "nome" para "siteId" e reaplica formatos.
+ * Migra abas de versões anteriores preservando os dados e acrescentando as
+ * colunas que faltam, sem alterar os índices das colunas já existentes:
+ * - fromLegacyNameSchema = true  → 19 colunas ("nome", sem endId): insere
+ *   endId em C (as demais se deslocam) e depois detentora/idDetentora em G/H;
+ * - fromLegacyNameSchema = false → 20 colunas (versão anterior): insere apenas
+ *   detentora/idDetentora em G/H, antes de logradouro.
+ * O resultado é sempre o cabeçalho atual de 22 colunas.
  */
-function migrateLegacySheet_(sheet) {
+function migrateSheetToCurrent_(sheet, fromLegacyNameSchema) {
   var maxRows = Math.max(sheet.getMaxRows(), 2);
 
-  sheet.insertColumnAfter(2); // cria a coluna C (endId); as demais são deslocadas
+  if (fromLegacyNameSchema) {
+    sheet.insertColumnAfter(2); // endId em C; "nome" (B) passa a ser siteId
+  }
+  sheet.insertColumnsBefore(7, 2); // detentora/idDetentora em G/H; logradouro em diante desloca 2 colunas
+
   formatHeader_(sheet);
   sheet.setFrozenRows(1);
   applyTextFormats_(sheet, 2, maxRows - 1);
@@ -942,6 +1182,132 @@ function readAllErbs_(sheet) {
   return records;
 }
 
+function summarizeErbs_(records) {
+  var total = records.length;
+  var ativas = 0;
+  var emManutencao = 0;
+  var inativas = 0;
+  var planejadas = 0;
+  for (var i = 0; i < total; i++) {
+    switch (records[i].status) {
+      case 'Ativa':
+        ativas += 1;
+        break;
+      case 'Em manutenção':
+        emManutencao += 1;
+        break;
+      case 'Inativa':
+        inativas += 1;
+        break;
+      case 'Planejada':
+        planejadas += 1;
+        break;
+      default:
+        break;
+    }
+  }
+  return {
+    total: total,
+    ativas: ativas,
+    emManutencao: emManutencao,
+    inativas: inativas,
+    planejadas: planejadas,
+    percentualAtivas: total === 0 ? 0 : Math.round((ativas / total) * 100),
+    percentualManutencao: total === 0 ? 0 : Math.round((emManutencao / total) * 100)
+  };
+}
+
+function normalizeSearchText_(value) {
+  return toText_(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function filterErbs_(records, filters) {
+  var terms = normalizeSearchText_(filters.busca).split(/\s+/).filter(function (term) { return term !== ''; });
+  var result = [];
+  for (var i = 0; i < records.length; i++) {
+    var record = records[i];
+    if (filters.status && record.status !== filters.status) {
+      continue;
+    }
+    if (filters.operadora && record.operadora !== filters.operadora) {
+      continue;
+    }
+    if (filters.uf && record.uf !== filters.uf) {
+      continue;
+    }
+    if (terms.length > 0) {
+      var searchable = normalizeSearchText_([
+        record.id,
+        record.siteId,
+        record.endId,
+        record.operadora,
+        record.tecnologia,
+        record.status,
+        record.detentora,
+        record.idDetentora,
+        record.logradouro,
+        record.numero,
+        record.cidade,
+        record.uf,
+        record.cep,
+        record.bandas,
+        record.tipoEstrutura
+      ].join(' '));
+      var matchesAll = true;
+      for (var t = 0; t < terms.length; t++) {
+        if (searchable.indexOf(terms[t]) === -1) {
+          matchesAll = false;
+          break;
+        }
+      }
+      if (!matchesAll) {
+        continue;
+      }
+    }
+    result.push(record);
+  }
+  return result;
+}
+
+function sortErbs_(records, key, direction) {
+  var factor = direction === 'ASC' ? 1 : -1;
+  var statusOrder = { 'Ativa': 0, 'Em manutenção': 1, 'Planejada': 2, 'Inativa': 3 };
+  function compareText(a, b) {
+    return toText_(a).localeCompare(toText_(b), 'pt-BR', {
+      sensitivity: 'base',
+      numeric: true
+    });
+  }
+  function compare(a, b) {
+    var primary;
+    if (key === 'status') {
+      var orderA = statusOrder[a.status];
+      var orderB = statusOrder[b.status];
+      if (orderA !== undefined && orderB !== undefined) {
+        primary = orderA - orderB;
+      } else if (orderA !== undefined) {
+        primary = -1;
+      } else if (orderB !== undefined) {
+        primary = 1;
+      } else {
+        primary = compareText(a.status, b.status);
+      }
+    } else {
+      primary = compareText(a[key], b[key]);
+    }
+    primary *= factor;
+    if (primary !== 0) {
+      return primary;
+    }
+    return compareText(a.id, b.id);
+  }
+  return records.slice().sort(compare);
+}
+
 function rowToRecord_(row) {
   return {
     id: toText_(row[0]),
@@ -950,20 +1316,22 @@ function rowToRecord_(row) {
     operadora: fromSheetText_(row[3]),
     tecnologia: fromSheetText_(row[4]),
     status: fromSheetText_(row[5]),
-    logradouro: fromSheetText_(row[6]),
-    numero: fromSheetText_(row[7]),
-    cidade: fromSheetText_(row[8]),
-    uf: fromSheetText_(row[9]),
-    cep: fromSheetText_(row[10]),
-    latitude: toNumberOrNull_(row[11]),
-    longitude: toNumberOrNull_(row[12]),
-    tipoEstrutura: fromSheetText_(row[13]),
-    altura: toNumberOrNull_(row[14]),
-    bandas: fromSheetText_(row[15]),
-    dataAtivacao: toDateOnlyText_(row[16]),
-    observacoes: fromSheetText_(row[17]),
-    criadoEm: toIsoText_(row[18]),
-    atualizadoEm: toIsoText_(row[19])
+    detentora: fromSheetText_(row[6]),
+    idDetentora: fromSheetText_(row[7]),
+    logradouro: fromSheetText_(row[8]),
+    numero: fromSheetText_(row[9]),
+    cidade: fromSheetText_(row[10]),
+    uf: fromSheetText_(row[11]),
+    cep: fromSheetText_(row[12]),
+    latitude: toNumberOrNull_(row[13]),
+    longitude: toNumberOrNull_(row[14]),
+    tipoEstrutura: fromSheetText_(row[15]),
+    altura: toNumberOrNull_(row[16]),
+    bandas: fromSheetText_(row[17]),
+    dataAtivacao: toDateOnlyText_(row[18]),
+    observacoes: fromSheetText_(row[19]),
+    criadoEm: toIsoText_(row[20]),
+    atualizadoEm: toIsoText_(row[21])
   };
 }
 
@@ -975,6 +1343,8 @@ function recordToRow_(record) {
     toSheetText_(record.operadora),
     toSheetText_(record.tecnologia),
     toSheetText_(record.status),
+    toSheetText_(record.detentora),
+    toSheetText_(record.idDetentora),
     toSheetText_(record.logradouro),
     toSheetText_(record.numero),
     toSheetText_(record.cidade),
@@ -1007,6 +1377,18 @@ function findRowIndex_(sheet, id) {
 }
 
 function nextErbId_(sheet) {
+  return reserveErbIds_(sheet, 1)[0];
+}
+
+/**
+ * Reserva uma sequência de códigos internos (ERB-0001, ERB-0002, ...) e grava
+ * o contador uma única vez. Usado tanto no cadastro individual quanto na
+ * importação em lote.
+ */
+function reserveErbIds_(sheet, count) {
+  if (count <= 0) {
+    return [];
+  }
   var lastRow = sheet.getLastRow();
   var maxExisting = 0;
   if (lastRow >= 2) {
@@ -1024,9 +1406,13 @@ function nextErbId_(sheet) {
   if (!isFinite(lastIssued) || lastIssued < 0) {
     lastIssued = 0;
   }
-  var next = Math.max(maxExisting, lastIssued) + 1;
-  properties.setProperty(ERB_COUNTER_KEY_, String(next));
-  return 'ERB-' + String(next).padStart(4, '0');
+  var start = Math.max(maxExisting, lastIssued) + 1;
+  var reserved = [];
+  for (var n = 0; n < count; n++) {
+    reserved.push('ERB-' + String(start + n).padStart(4, '0'));
+  }
+  properties.setProperty(ERB_COUNTER_KEY_, String(start + count - 1));
+  return reserved;
 }
 
 /* ========================================================================== */
@@ -1144,6 +1530,8 @@ function validateErbInput_(input, options) {
   data.operadora = readEnum('operadora', 'Operadora', options.operadora, true);
   data.tecnologia = readEnum('tecnologia', 'Tecnologia', options.tecnologia, true);
   data.status = readEnum('status', 'Status', options.status, true);
+  data.detentora = readText('detentora', 'Detentora', { required: false, max: 100 });
+  data.idDetentora = readText('idDetentora', 'ID Detentora', { required: false, max: 60 });
   data.logradouro = readText('logradouro', 'Logradouro', { required: true, max: 150 });
   data.numero = readText('numero', 'Número', { required: false, max: 20 });
   data.cidade = readText('cidade', 'Cidade', { required: true, max: 80 });

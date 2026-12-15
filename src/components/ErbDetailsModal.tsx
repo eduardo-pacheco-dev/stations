@@ -88,6 +88,14 @@ export function ErbDetailsModal({ record, onClose, onEdit }: ErbDetailsModalProp
             <span className="erb-code">{record.id}</span>
           </DetailRow>
           <DetailRow label="Operadora">{record.operadora}</DetailRow>
+          <DetailRow label="Detentora">
+            {record.detentora || <span className="erb-details__value--muted">Não informada</span>}
+          </DetailRow>
+          <DetailRow label="ID Detentora">
+            {record.idDetentora || (
+              <span className="erb-details__value--muted">Não informado</span>
+            )}
+          </DetailRow>
           <DetailRow label="Tecnologia">{record.tecnologia}</DetailRow>
           <DetailRow label="Endereço">{formatAddress(record)}</DetailRow>
           <DetailRow label="CEP">{formatCep(record.cep)}</DetailRow>

@@ -66,6 +66,8 @@ export function filterErbs(records: ErbRecord[], filters: ErbFilters): ErbRecord
         record.operadora,
         record.tecnologia,
         record.status,
+        record.detentora,
+        record.idDetentora,
         record.logradouro,
         record.numero,
         record.cidade,

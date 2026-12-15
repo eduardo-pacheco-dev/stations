@@ -17,6 +17,7 @@ const COLUMNS = [
   { label: 'Site ID', className: 'erb-col-site', width: '80%' },
   { label: 'End ID', className: 'erb-col-end', width: '72%' },
   { label: 'Operadora', className: 'erb-col-operator', width: '70%' },
+  { label: 'Detentora', className: 'erb-col-owner', width: '78%' },
   { label: 'Tecnologia', className: 'erb-col-tech', width: '65%' },
   { label: 'Localização', className: 'erb-col-location', width: '80%' },
   { label: 'Status', className: 'erb-col-status', width: '75%' },

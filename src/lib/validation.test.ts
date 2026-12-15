@@ -78,6 +78,8 @@ describe('validateErbForm', () => {
         uf: 'sp',
         siteId: '  SPO-0135  ',
         endId: '  END   0135 ',
+        detentora: '  IHS   Towers ',
+        idDetentora: '  IHS-0135  ',
         numero: '  s/n  ',
       })
     );
@@ -88,6 +90,8 @@ describe('validateErbForm', () => {
       operadora: 'Vivo',
       tecnologia: '5G NR',
       status: 'Ativa',
+      detentora: 'IHS Towers',
+      idDetentora: 'IHS-0135',
       logradouro: 'Avenida Paulista',
       numero: 's/n',
       cidade: 'São Paulo',
@@ -200,6 +204,25 @@ describe('validateErbForm', () => {
     expect(result.data?.cep).toBe('');
   });
 
+  it('valida Detentora e ID Detentora como campos opcionais com limites de tamanho', () => {
+    const empty = validate(validForm({ detentora: '   ', idDetentora: '' }));
+    expect(empty.errors).toEqual({});
+    expect(empty.data?.detentora).toBe('');
+    expect(empty.data?.idDetentora).toBe('');
+
+    const tooLong = validate(
+      validForm({ detentora: 'D'.repeat(101), idDetentora: 'I'.repeat(61) })
+    );
+    expect(tooLong.data).toBeNull();
+    expect(tooLong.errors.detentora).toBe('Detentora deve ter no máximo 100 caracteres.');
+    expect(tooLong.errors.idDetentora).toBe('ID Detentora deve ter no máximo 60 caracteres.');
+
+    const exact = validate(validForm({ detentora: 'D'.repeat(100), idDetentora: 'I'.repeat(60) }));
+    expect(exact.errors).toEqual({});
+    expect(exact.data?.detentora).toHaveLength(100);
+    expect(exact.data?.idDetentora).toHaveLength(60);
+  });
+
   it('rejeita altura zero/negativa e decimais ambíguos', () => {
     expect(validate(validForm({ altura: '0' })).errors.altura).toBeTruthy();
     expect(validate(validForm({ altura: '-2' })).errors.altura).toBeTruthy();
@@ -237,6 +260,8 @@ describe('validateErbForm', () => {
       siteId: 'SPO-0135',
       endId: 'END-0135',
       operadora: 'Vivo',
+      detentora: 'IHS Towers',
+      idDetentora: 'IHS-0135',
       tecnologia: '5G NR',
       status: 'Ativa',
       logradouro: 'Avenida Paulista',
@@ -267,6 +292,8 @@ describe('validateErbForm', () => {
       operadora: record.operadora,
       tecnologia: record.tecnologia,
       status: record.status,
+      detentora: record.detentora,
+      idDetentora: record.idDetentora,
       logradouro: record.logradouro,
       numero: record.numero,
       cidade: record.cidade,

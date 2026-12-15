@@ -17,6 +17,7 @@
 @use '@carbon/styles/scss/components/data-table';
 @use '@carbon/styles/scss/components/data-table/sort';
 @use '@carbon/styles/scss/components/dropdown';
+@use '@carbon/styles/scss/components/file-uploader';
 @use '@carbon/styles/scss/components/form';
 @use '@carbon/styles/scss/components/inline-loading';
 @use '@carbon/styles/scss/components/list-box';
@@ -24,6 +25,7 @@
 @use '@carbon/styles/scss/components/notification';
 @use '@carbon/styles/scss/components/pagination';
 @use '@carbon/styles/scss/components/popover';
+@use '@carbon/styles/scss/components/progress-bar';
 @use '@carbon/styles/scss/components/search';
 @use '@carbon/styles/scss/components/skeleton-styles';
 @use '@carbon/styles/scss/components/structured-list';
@@ -492,7 +494,7 @@ body {
   display: none;
 }
 
-@media (max-width: 1439px) {
+@media (max-width: 1276px) {
   .erb-table-hint {
     @include type.type-style('helper-text-01');
 
@@ -503,7 +505,7 @@ body {
   }
 }
 
-@media (min-width: 672px) and (max-width: 1439px) {
+@media (min-width: 672px) and (max-width: 1276px) {
   .erb-table-hint {
     padding-right: 1.5rem;
     padding-left: 1.5rem;
@@ -550,55 +552,80 @@ body {
 }
 
 .erb-table.cds--data-table {
-  min-width: 79.25rem;
+  min-width: 72rem;
 }
 
 .erb-table .erb-col-site {
-  width: 13.5rem;
-  min-width: 12rem;
+  width: 12rem;
+  min-width: 11rem;
 }
 
 .erb-table .erb-col-end {
-  width: 8.75rem;
-  min-width: 8rem;
+  width: 8.25rem;
+  min-width: 7.75rem;
   white-space: nowrap;
 }
 
 .erb-table .erb-col-operator {
-  width: 7.75rem;
-  min-width: 7.25rem;
-  white-space: nowrap;
-}
-
-.erb-table .erb-col-tech {
-  width: 6.75rem;
+  width: 7rem;
   min-width: 6.5rem;
   white-space: nowrap;
 }
 
+.erb-table .erb-col-owner {
+  width: 11rem;
+  min-width: 10rem;
+}
+
+.erb-table .erb-col-owner .erb-cell-truncate {
+  max-width: 9.5rem;
+}
+
+.erb-table .erb-col-tech {
+  width: 6.25rem;
+  min-width: 6rem;
+  white-space: nowrap;
+}
+
 .erb-table .erb-col-location {
-  width: 14.5rem;
-  min-width: 13rem;
+  width: 12rem;
+  min-width: 11.5rem;
+}
+
+.erb-table .erb-col-location .erb-cell-truncate {
+  max-width: 9.75rem;
 }
 
 .erb-table .erb-col-status {
-  width: 9.5rem;
-  min-width: 9rem;
+  width: 8.5rem;
+  min-width: 8rem;
   white-space: nowrap;
 }
 
 .erb-table .erb-col-updated {
-  width: 10.5rem;
-  min-width: 10rem;
+  width: 9.75rem;
+  min-width: 9.5rem;
   white-space: nowrap;
 }
 
+// Em larguras menores que 1440px a coluna "Atualizado em" é omitida para que
+// Site ID, End ID, Detentora e demais colunas caibam sem rolagem horizontal.
+@media (max-width: 1439px) {
+  .erb-table .erb-col-updated {
+    display: none;
+  }
+}
+
 .erb-table .erb-col-actions {
-  width: 8rem;
-  min-width: 8rem;
+  width: 7.5rem;
+  min-width: 7.5rem;
   padding-left: 0;
-  padding-right: 1rem;
+  padding-right: 0.75rem;
   text-align: right;
+}
+
+.erb-owner-id {
+  font-family: 'IBM Plex Mono', 'IBM Plex Sans', monospace;
 }
 
 .erb-table td.erb-col-actions {
@@ -1024,6 +1051,354 @@ body {
 .erb-delete__text--secondary {
   margin-bottom: 0;
   color: var(--cds-text-secondary);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Página de importação em massa                                              */
+/* -------------------------------------------------------------------------- */
+
+.erb-import-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(19rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+  margin-bottom: 1.5rem;
+}
+
+@media (max-width: 1055px) {
+  .erb-import-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.erb-import-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.erb-import-side {
+  min-width: 0;
+}
+
+.erb-import-upload__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0 1rem 1.25rem;
+}
+
+@media (min-width: 672px) {
+  .erb-import-upload__body {
+    padding: 0 1.5rem 1.5rem;
+  }
+}
+
+.erb-import-template {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 1rem;
+  border: 1px solid var(--cds-border-subtle);
+  background-color: var(--cds-layer);
+}
+
+.erb-import-template__title {
+  @include type.type-style('heading-02');
+
+  margin: 0 0 0.25rem;
+  color: var(--cds-text-primary);
+}
+
+.erb-import-template__desc {
+  @include type.type-style('helper-text-01');
+
+  margin: 0;
+  color: var(--cds-text-secondary);
+}
+
+.erb-import-template__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.erb-import-uploader.cds--form-item {
+  margin-bottom: 0;
+}
+
+.erb-import-uploader .cds--file {
+  width: 100%;
+}
+
+.erb-import-uploader .cds--file-container {
+  width: 100%;
+  margin-top: 0;
+}
+
+.erb-import-reading {
+  display: flex;
+  align-items: center;
+}
+
+.erb-import-fatal.cds--inline-notification {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+.erb-import-preview {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--cds-border-subtle);
+}
+
+.erb-import-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.erb-import-summary__ignored {
+  @include type.type-style('helper-text-01');
+
+  color: var(--cds-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.erb-import-preview__title {
+  @include type.type-style('heading-02');
+
+  margin: 0 0 0.25rem;
+  color: var(--cds-text-primary);
+}
+
+.erb-import-preview__desc {
+  @include type.type-style('helper-text-01');
+
+  margin: 0 0 0.75rem;
+  color: var(--cds-text-secondary);
+}
+
+.erb-import-preview-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--cds-border-subtle);
+  scrollbar-color: var(--cds-border-strong) transparent;
+}
+
+.erb-import-preview-table.cds--data-table {
+  min-width: 44rem;
+}
+
+.erb-import-preview-table .cds--data-table-content {
+  overflow: visible;
+}
+
+.erb-import-preview-table th,
+.erb-import-preview-table td {
+  white-space: nowrap;
+}
+
+.erb-import-line {
+  font-family: 'IBM Plex Mono', 'IBM Plex Sans', monospace;
+  font-size: 0.75rem;
+  color: var(--cds-text-secondary);
+}
+
+.erb-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding-top: 0.25rem;
+}
+
+.erb-import-help.cds--tile {
+  padding: 1.25rem;
+  border: 1px solid var(--cds-border-subtle);
+  background-color: var(--cds-layer-01);
+}
+
+.erb-import-help__title {
+  @include type.type-style('heading-02');
+
+  margin: 0 0 0.75rem;
+  color: var(--cds-text-primary);
+}
+
+.erb-import-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.erb-import-steps li {
+  @include type.type-style('body-01');
+
+  color: var(--cds-text-secondary);
+}
+
+.erb-import-steps code {
+  font-family: 'IBM Plex Mono', 'IBM Plex Sans', monospace;
+  font-size: 0.8125rem;
+  color: var(--cds-text-primary);
+}
+
+.erb-import-status.cds--tile {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--cds-border-subtle);
+  background-color: var(--cds-layer-01);
+}
+
+@media (min-width: 672px) {
+  .erb-import-status.cds--tile {
+    padding: 1.25rem;
+  }
+}
+
+.erb-import-status__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.erb-import-status__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.erb-import-status__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  background-color: var(--cds-layer-accent-01);
+  color: var(--cds-icon-primary);
+}
+
+.erb-import-status__title {
+  @include type.type-style('heading-03');
+
+  margin: 0;
+  color: var(--cds-text-primary);
+}
+
+.erb-import-status__tag.cds--tag {
+  flex: none;
+  white-space: nowrap;
+}
+
+.erb-import-status__message {
+  @include type.type-style('body-01');
+
+  min-height: 2.75rem;
+  margin: 0;
+  color: var(--cds-text-primary);
+}
+
+.erb-import-status__progress.cds--progress-bar {
+  margin-bottom: 0.25rem;
+}
+
+.erb-import-counters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.erb-import-counter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.75rem;
+  border: 1px solid var(--cds-border-subtle);
+  background-color: var(--cds-layer);
+}
+
+.erb-import-counter__label {
+  @include type.type-style('helper-text-01');
+
+  color: var(--cds-text-secondary);
+}
+
+.erb-import-counter__value {
+  @include type.type-style('heading-04');
+
+  color: var(--cds-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.erb-import-counter--success .erb-import-counter__value {
+  color: var(--cds-support-success);
+}
+
+.erb-import-counter--error .erb-import-counter__value {
+  color: var(--cds-support-error);
+}
+
+.erb-import-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: auto;
+}
+
+.erb-import-status__actions:empty {
+  display: none;
+}
+
+.erb-import-results-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.5rem 1rem 1rem;
+}
+
+@media (min-width: 672px) {
+  .erb-import-results-head {
+    padding: 1.5rem 1.5rem 1rem;
+  }
+}
+
+.erb-import-errors-scroll {
+  max-height: 26rem;
+  max-width: 100%;
+  overflow: auto;
+  border-top: 1px solid var(--cds-border-subtle);
+  scrollbar-color: var(--cds-border-strong) transparent;
+}
+
+.erb-import-errors-table.cds--data-table {
+  min-width: 42rem;
+}
+
+.erb-import-errors-table .cds--data-table-content {
+  overflow: visible;
+}
+
+.erb-import-errors-table .erb-import-error-message {
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* -------------------------------------------------------------------------- */

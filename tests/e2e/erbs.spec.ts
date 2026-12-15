@@ -22,7 +22,18 @@ async function choose(page: Page, id: string, option: string) {
 async function fillRequiredFields(
   page: Page,
   overrides: Partial<
-    Record<'siteId' | 'endId' | 'logradouro' | 'numero' | 'cidade' | 'latitude' | 'longitude', string>
+    Record<
+      | 'siteId'
+      | 'endId'
+      | 'detentora'
+      | 'idDetentora'
+      | 'logradouro'
+      | 'numero'
+      | 'cidade'
+      | 'latitude'
+      | 'longitude',
+      string
+    >
   > = {}
 ) {
   await page.locator('#erb-siteId').fill(overrides.siteId ?? 'SPO-0023');
@@ -30,6 +41,8 @@ async function fillRequiredFields(
   await choose(page, 'erb-operadora', 'Vivo');
   await choose(page, 'erb-tecnologia', '5G NR');
   await choose(page, 'erb-status', 'Planejada');
+  await page.locator('#erb-detentora').fill(overrides.detentora ?? 'IHS Towers');
+  await page.locator('#erb-idDetentora').fill(overrides.idDetentora ?? 'IHS-0023');
   await page.locator('#erb-logradouro').fill(overrides.logradouro ?? 'Avenida Brigadeiro Faria Lima');
   await page.locator('#erb-numero').fill(overrides.numero ?? '3477');
   await page.locator('#erb-cep').fill('04538133');
@@ -216,6 +229,8 @@ test.describe('CRUD de ERBs', () => {
     await expect(firstRow).toContainText('END-0023');
     await expect(firstRow).toContainText('ERB-0023');
     await expect(firstRow).toContainText('Vivo');
+    await expect(firstRow).toContainText('IHS Towers');
+    await expect(firstRow).toContainText('ID: IHS-0023');
     await expect(firstRow).toContainText('5G NR');
     await expect(firstRow).toContainText('São Paulo/SP');
     await expect(firstRow).toContainText('Planejada');
@@ -235,6 +250,10 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator(DETAILS)).toContainText('End ID');
     await expect(page.locator(DETAILS)).toContainText('Código interno');
     await expect(page.locator(DETAILS)).toContainText('ERB-0023');
+    await expect(page.locator(DETAILS)).toContainText('Detentora');
+    await expect(page.locator(DETAILS)).toContainText('IHS Towers');
+    await expect(page.locator(DETAILS)).toContainText('ID Detentora');
+    await expect(page.locator(DETAILS)).toContainText('IHS-0023');
     await expect(page.locator(DETAILS)).toContainText('Avenida Brigadeiro Faria Lima, 3477 — São Paulo/SP');
     await expect(page.locator(DETAILS)).toContainText('04538-133');
     await expect(page.locator(DETAILS)).toContainText('-23,587600°');
@@ -259,6 +278,8 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator(FORM)).toContainText('Editar ERB-0003');
     await expect(page.locator('#erb-siteId')).toHaveValue('CPS-0003');
     await expect(page.locator('#erb-endId')).toHaveValue('END-0003');
+    await expect(page.locator('#erb-detentora')).toHaveValue('SBA Communications');
+    await expect(page.locator('#erb-idDetentora')).toHaveValue('SBA-0003');
     await expect(page.locator('#erb-cep')).toHaveValue('13013-161');
 
     await page.locator('#erb-siteId').fill('CPS-0103');

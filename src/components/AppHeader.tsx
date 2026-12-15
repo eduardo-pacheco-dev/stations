@@ -8,9 +8,9 @@ import {
   SkipToContent,
   Theme,
 } from '@carbon/react';
-import { Renew, Settings } from '@carbon/icons-react';
+import { Renew, Settings, Upload } from '@carbon/icons-react';
 
-export type AppPage = 'estacoes' | 'configuracoes';
+export type AppPage = 'estacoes' | 'importar' | 'configuracoes';
 
 interface AppHeaderProps {
   currentPage: AppPage;
@@ -47,6 +47,16 @@ export function AppHeader({ currentPage, loading, onNavigate, onRefresh }: AppHe
             Estações
           </HeaderMenuItem>
           <HeaderMenuItem
+            href="#importar"
+            isCurrentPage={currentPage === 'importar'}
+            onClick={(event) => {
+              event.preventDefault();
+              onNavigate('importar');
+            }}
+          >
+            Importar
+          </HeaderMenuItem>
+          <HeaderMenuItem
             href="#configuracoes"
             isCurrentPage={currentPage === 'configuracoes'}
             onClick={(event) => {
@@ -68,6 +78,14 @@ export function AppHeader({ currentPage, loading, onNavigate, onRefresh }: AppHe
             }}
           >
             <Renew size={20} className={loading ? 'erb-header__spin' : undefined} />
+          </HeaderGlobalAction>
+          <HeaderGlobalAction
+            aria-label="Importar dados"
+            tooltipAlignment="end"
+            isActive={currentPage === 'importar'}
+            onClick={() => onNavigate('importar')}
+          >
+            <Upload size={20} />
           </HeaderGlobalAction>
           <HeaderGlobalAction
             aria-label="Configurações"

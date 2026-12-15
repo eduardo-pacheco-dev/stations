@@ -36,6 +36,12 @@ const SORTABLE_HEADERS: SortableHeader[] = [
   { key: 'operadora', label: 'Operadora', className: 'erb-col-operator' },
 ];
 
+const DETENTORA_HEADER: SortableHeader = {
+  key: 'detentora',
+  label: 'Detentora',
+  className: 'erb-col-owner',
+};
+
 const EXTRA_HEADERS: Array<{ label: string; className?: string }> = [
   { label: 'Tecnologia', className: 'erb-col-tech' },
   { label: 'Localização', className: 'erb-col-location' },
@@ -120,6 +126,12 @@ export function ErbTable({
                   onSort={onSort}
                 />
               ))}
+              <SortableHeaderCell
+                header={DETENTORA_HEADER}
+                sortKey={sortKey}
+                sortDirection={sortDirection}
+                onSort={onSort}
+              />
               {EXTRA_HEADERS.map((header) => (
                 <TableHeader key={header.label} className={header.className}>
                   {header.label}
@@ -157,6 +169,14 @@ export function ErbTable({
                   <span className="erb-end-id">{record.endId || '—'}</span>
                 </TableCell>
                 <TableCell className="erb-col-operator">{record.operadora}</TableCell>
+                <TableCell className="erb-col-owner">
+                  <span className="erb-cell-primary">{record.detentora || '—'}</span>
+                  {record.idDetentora && (
+                    <span className="erb-cell-secondary erb-cell-truncate erb-owner-id">
+                      ID: {record.idDetentora}
+                    </span>
+                  )}
+                </TableCell>
                 <TableCell className="erb-col-tech">
                   <span className="erb-tech">{record.tecnologia}</span>
                 </TableCell>

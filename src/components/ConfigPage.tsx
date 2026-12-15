@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Breadcrumb,
@@ -29,21 +29,19 @@ import { validateNewOption } from '../lib/options';
 import { api } from '../services/api';
 import { getErrorMessage, isApiError } from '../services/errors';
 import type {
-  ErbConfig,
-  ErbRecord,
+  ErbConfigWithUsage,
   TipoOpcao,
   ToastKind,
 } from '../types';
 
 interface ConfigPageProps {
-  config: ErbConfig | null;
-  erbs: ErbRecord[];
+  config: ErbConfigWithUsage | null;
   loading: boolean;
   loadError: string | null;
   lastSyncedAt: string | null;
   isMockMode: boolean;
   onRetry: () => void;
-  onConfigChange: (config: ErbConfig) => void;
+  onConfigChange: (config: ErbConfigWithUsage) => void;
   notify: (kind: ToastKind, title: string, subtitle?: string) => void;
   onNavigateStations: () => void;
 }
@@ -58,7 +56,7 @@ interface OptionCardProps {
   tipo: TipoOpcao;
   options: string[];
   usage: Record<string, number>;
-  onConfigChange: (config: ErbConfig) => void;
+  onConfigChange: (config: ErbConfigWithUsage) => void;
   notify: (kind: ToastKind, title: string, subtitle?: string) => void;
 }
 
@@ -224,7 +222,6 @@ function OptionCard({ tipo, options, usage, onConfigChange, notify }: OptionCard
 
 export function ConfigPage({
   config,
-  erbs,
   loading,
   loadError,
   lastSyncedAt,
@@ -234,20 +231,6 @@ export function ConfigPage({
   notify,
   onNavigateStations,
 }: ConfigPageProps) {
-  const usage = useMemo(() => {
-    const counts: Record<TipoOpcao, Record<string, number>> = {
-      operadora: {},
-      tecnologia: {},
-      status: {},
-    };
-    for (const erb of erbs) {
-      counts.operadora[erb.operadora] = (counts.operadora[erb.operadora] ?? 0) + 1;
-      counts.tecnologia[erb.tecnologia] = (counts.tecnologia[erb.tecnologia] ?? 0) + 1;
-      counts.status[erb.status] = (counts.status[erb.status] ?? 0) + 1;
-    }
-    return counts;
-  }, [erbs]);
-
   return (
     <>
       <header className="erb-page__header">
@@ -327,7 +310,7 @@ export function ConfigPage({
                 key={tipo}
                 tipo={tipo}
                 options={config[tipo]}
-                usage={usage[tipo]}
+                usage={config.uso[tipo]}
                 onConfigChange={onConfigChange}
                 notify={notify}
               />

@@ -45,7 +45,7 @@ export function ErbToolbar({
           id="filtro-busca"
           className="erb-toolbar__search"
           labelText="Buscar estações"
-          placeholder="Buscar por Site ID, End ID, cidade, operadora..."
+          placeholder="Buscar por IDs, detentora, cidade, operadora..."
           value={filters.busca}
           onChange={(event) => onChange({ ...filters, busca: event.target.value })}
           onClear={() => onChange({ ...filters, busca: '' })}

@@ -1,10 +1,22 @@
 import { DEFAULT_ERB_CONFIG } from '../constants';
+import { filterErbs, sortErbs, summarizeErbs } from '../lib/erb';
 import {
   normalizeOptionValue,
   optionKey,
   validateNewOption,
 } from '../lib/options';
-import type { ErbConfig, ErbInput, ErbRecord, TipoOpcao } from '../types';
+import type {
+  ErbConfig,
+  ErbConfigUsage,
+  ErbConfigWithUsage,
+  ErbImportBatchItem,
+  ErbImportResult,
+  ErbInput,
+  ErbQuery,
+  ErbQueryResult,
+  ErbRecord,
+  TipoOpcao,
+} from '../types';
 import type { ErbApi } from './api';
 import { ApiError } from './errors';
 
@@ -15,7 +27,7 @@ import { ApiError } from './errors';
  * publicado no Google Apps Script.
  */
 
-const STORAGE_KEY = 'gestao-erbs:demo-db:v3';
+const STORAGE_KEY = 'gestao-erbs:demo-db:v4';
 
 interface MockDatabase {
   records: ErbRecord[];
@@ -31,6 +43,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Ativa',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0001',
     logradouro: 'Avenida Paulista',
     numero: '1578',
     cidade: 'São Paulo',
@@ -53,6 +67,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Claro',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'American Tower',
+    idDetentora: 'ATC-0002',
     logradouro: 'Praça da Sé',
     numero: '120',
     cidade: 'São Paulo',
@@ -75,6 +91,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'TIM',
     tecnologia: '5G NR',
     status: 'Em manutenção',
+    detentora: 'SBA Communications',
+    idDetentora: 'SBA-0003',
     logradouro: 'Avenida Andrade Neves',
     numero: '1500',
     cidade: 'Campinas',
@@ -97,6 +115,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Vivo',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0004',
     logradouro: 'Avenida Salvador Allende',
     numero: '6555',
     cidade: 'Rio de Janeiro',
@@ -119,6 +139,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Claro',
     tecnologia: '5G NR',
     status: 'Ativa',
+    detentora: 'American Tower',
+    idDetentora: 'ATC-0005',
     logradouro: 'Avenida Atlântica',
     numero: '2280',
     cidade: 'Rio de Janeiro',
@@ -141,6 +163,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'TIM',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'SBA Communications',
+    idDetentora: 'SBA-0006',
     logradouro: 'Avenida Getúlio Vargas',
     numero: '1200',
     cidade: 'Belo Horizonte',
@@ -163,6 +187,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Oi',
     tecnologia: '3G UMTS',
     status: 'Inativa',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0007',
     logradouro: 'Avenida Otacílio Negrão de Lima',
     numero: '855',
     cidade: 'Belo Horizonte',
@@ -185,6 +211,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Ativa',
+    detentora: 'American Tower',
+    idDetentora: 'ATC-0008',
     logradouro: 'Avenida do Batel',
     numero: '1750',
     cidade: 'Curitiba',
@@ -207,6 +235,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Claro',
     tecnologia: '4G LTE',
     status: 'Planejada',
+    detentora: 'SBA Communications',
+    idDetentora: 'SBA-0009',
     logradouro: 'Rua Cyro Correia Pereira',
     numero: '500',
     cidade: 'Curitiba',
@@ -229,6 +259,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'TIM',
     tecnologia: '5G NR',
     status: 'Em manutenção',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0010',
     logradouro: 'Rua Ramiro Barcelos',
     numero: '910',
     cidade: 'Porto Alegre',
@@ -251,6 +283,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Vivo',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'American Tower',
+    idDetentora: 'ATC-0011',
     logradouro: 'Largo Jorn. Félix da Cunha',
     numero: '50',
     cidade: 'Porto Alegre',
@@ -273,6 +307,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Claro',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'SBA Communications',
+    idDetentora: 'SBA-0012',
     logradouro: 'Largo do Pelourinho',
     numero: '12',
     cidade: 'Salvador',
@@ -295,6 +331,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'TIM',
     tecnologia: '5G NR',
     status: 'Ativa',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0013',
     logradouro: 'Avenida Boa Viagem',
     numero: '4200',
     cidade: 'Recife',
@@ -317,6 +355,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Vivo',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'American Tower',
+    idDetentora: 'ATC-0014',
     logradouro: 'SQS 308 Bloco K',
     numero: 's/n',
     cidade: 'Brasília',
@@ -339,6 +379,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Claro',
     tecnologia: 'NB-IoT',
     status: 'Ativa',
+    detentora: 'SBA Communications',
+    idDetentora: 'SBA-0015',
     logradouro: 'Avenida República Argentina',
     numero: '1250',
     cidade: 'Curitiba',
@@ -361,6 +403,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Oi',
     tecnologia: '4G LTE',
     status: 'Inativa',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0016',
     logradouro: 'Avenida Beira Mar',
     numero: '3100',
     cidade: 'Fortaleza',
@@ -383,6 +427,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'TIM',
     tecnologia: '4G LTE',
     status: 'Planejada',
+    detentora: 'American Tower',
+    idDetentora: 'ATC-0017',
     logradouro: 'Rodovia João Gualberto Soares',
     numero: '2500',
     cidade: 'Florianópolis',
@@ -405,6 +451,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Algar Telecom',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'SBA Communications',
+    idDetentora: 'SBA-0018',
     logradouro: 'Avenida T-63',
     numero: '1450',
     cidade: 'Goiânia',
@@ -427,6 +475,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Planejada',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0019',
     logradouro: 'Avenida Beira Mar',
     numero: '980',
     cidade: 'Fortaleza',
@@ -449,6 +499,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Claro',
     tecnologia: '5G NR',
     status: 'Em manutenção',
+    detentora: 'American Tower',
+    idDetentora: 'ATC-0020',
     logradouro: 'Avenida das Américas',
     numero: '4666',
     cidade: 'Rio de Janeiro',
@@ -471,6 +523,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'TIM',
     tecnologia: '4G LTE',
     status: 'Ativa',
+    detentora: 'SBA Communications',
+    idDetentora: 'SBA-0021',
     logradouro: 'Rodovia Anhanguera',
     numero: 'km 24',
     cidade: 'São Paulo',
@@ -493,6 +547,8 @@ const SEED_RECORDS: ErbRecord[] = [
     operadora: 'Algar Telecom',
     tecnologia: '5G NR',
     status: 'Ativa',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0022',
     logradouro: 'Avenida Rondon Pacheco',
     numero: '4600',
     cidade: 'Uberlândia',
@@ -586,6 +642,25 @@ function findRecord(database: MockDatabase, id: string): ErbRecord {
   return record;
 }
 
+function buildConfigUsage(records: ErbRecord[]): ErbConfigUsage {
+  const usage: ErbConfigUsage = { operadora: {}, tecnologia: {}, status: {} };
+  for (const record of records) {
+    usage.operadora[record.operadora] = (usage.operadora[record.operadora] ?? 0) + 1;
+    usage.tecnologia[record.tecnologia] = (usage.tecnologia[record.tecnologia] ?? 0) + 1;
+    usage.status[record.status] = (usage.status[record.status] ?? 0) + 1;
+  }
+  return usage;
+}
+
+function buildConfigResponse(database: MockDatabase): ErbConfigWithUsage {
+  return {
+    operadora: [...database.config.operadora],
+    tecnologia: [...database.config.tecnologia],
+    status: [...database.config.status],
+    uso: buildConfigUsage(database.records),
+  };
+}
+
 export const mockApi: ErbApi = {
   async listarErbs(): Promise<ErbRecord[]> {
     await delay();
@@ -593,6 +668,42 @@ export const mockApi: ErbApi = {
     return clone(
       [...database.records].sort((a, b) => a.id.localeCompare(b.id, 'pt-BR', { numeric: true }))
     );
+  },
+
+  async consultarErbs(consulta: ErbQuery): Promise<ErbQueryResult> {
+    await delay();
+    const database = readDatabase();
+    const pageSize = [10, 20, 50].includes(consulta.tamanhoPagina)
+      ? consulta.tamanhoPagina
+      : 10;
+    const resumo = summarizeErbs(database.records);
+    const filtered = filterErbs(database.records, {
+      busca: consulta.busca ?? '',
+      status: consulta.status ?? '',
+      operadora: consulta.operadora ?? '',
+      uf: consulta.uf ?? '',
+    });
+    const sorted = sortErbs(
+      filtered,
+      consulta.ordenarPor ?? 'atualizadoEm',
+      consulta.direcao === 'ASC' ? 'ASC' : 'DESC'
+    );
+    const totalItens = sorted.length;
+    const totalPaginas = Math.max(1, Math.ceil(totalItens / pageSize));
+    const requestedPage = Number.isFinite(consulta.pagina) ? Math.floor(consulta.pagina) : 1;
+    const pagina = Math.min(Math.max(1, requestedPage), totalPaginas);
+    const start = (pagina - 1) * pageSize;
+
+    return clone({
+      registros: sorted.slice(start, start + pageSize),
+      paginacao: {
+        pagina,
+        tamanhoPagina: pageSize,
+        totalItens,
+        totalPaginas,
+      },
+      resumo,
+    });
   },
 
   async criarErb(input: ErbInput): Promise<ErbRecord> {
@@ -634,12 +745,27 @@ export const mockApi: ErbApi = {
     return { id };
   },
 
-  async obterConfiguracoes(): Promise<ErbConfig> {
+  async importarErbs(itens: ErbImportBatchItem[]): Promise<ErbImportResult> {
     await delay();
-    return clone(readDatabase().config);
+    const database = readDatabase();
+    const now = new Date().toISOString();
+    const registros: ErbRecord[] = itens.map((item) => ({
+      id: nextId(database),
+      ...clone(item.dados),
+      criadoEm: now,
+      atualizadoEm: now,
+    }));
+    database.records.push(...registros);
+    persistDatabase(database);
+    return { registros: clone(registros), erros: [] };
   },
 
-  async adicionarOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfig> {
+  async obterConfiguracoes(): Promise<ErbConfigWithUsage> {
+    await delay();
+    return clone(buildConfigResponse(readDatabase()));
+  },
+
+  async adicionarOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfigWithUsage> {
     await delay();
     const database = readDatabase();
     const validationError = validateNewOption(valor, database.config[tipo]);
@@ -650,10 +776,10 @@ export const mockApi: ErbApi = {
     }
     database.config[tipo].push(normalizeOptionValue(valor));
     persistDatabase(database);
-    return clone(database.config);
+    return clone(buildConfigResponse(database));
   },
 
-  async removerOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfig> {
+  async removerOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfigWithUsage> {
     await delay();
     const database = readDatabase();
     const options = database.config[tipo];
@@ -679,7 +805,7 @@ export const mockApi: ErbApi = {
     }
     options.splice(index, 1);
     persistDatabase(database);
-    return clone(database.config);
+    return clone(buildConfigResponse(database));
   },
 };
 

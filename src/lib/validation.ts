@@ -126,6 +126,16 @@ export function validateErbForm(values: ErbFormValues, config: ErbConfig): Valid
     errors.status = 'Selecione uma opção válida para status.';
   }
 
+  const detentora = text('detentora');
+  if (detentora.length > 100) {
+    errors.detentora = 'Detentora deve ter no máximo 100 caracteres.';
+  }
+
+  const idDetentora = text('idDetentora');
+  if (idDetentora.length > 60) {
+    errors.idDetentora = 'ID Detentora deve ter no máximo 60 caracteres.';
+  }
+
   const logradouro = text('logradouro');
   if (!logradouro) {
     errors.logradouro = 'Logradouro é obrigatório.';
@@ -236,6 +246,8 @@ export function validateErbForm(values: ErbFormValues, config: ErbConfig): Valid
       operadora,
       tecnologia,
       status,
+      detentora,
+      idDetentora,
       logradouro,
       numero,
       cidade,
@@ -260,6 +272,8 @@ export function recordToFormValues(record: ErbRecord): ErbFormValues {
     operadora: record.operadora,
     tecnologia: record.tecnologia,
     status: record.status,
+    detentora: record.detentora,
+    idDetentora: record.idDetentora,
     logradouro: record.logradouro,
     numero: record.numero,
     cidade: record.cidade,
@@ -283,6 +297,8 @@ export function createEmptyFormValues(): ErbFormValues {
     operadora: '',
     tecnologia: '',
     status: '',
+    detentora: '',
+    idDetentora: '',
     logradouro: '',
     numero: '',
     cidade: '',

@@ -53,6 +53,8 @@ const FIELD_ORDER: ErbField[] = [
   'operadora',
   'tecnologia',
   'status',
+  'detentora',
+  'idDetentora',
   'logradouro',
   'numero',
   'cep',
@@ -556,6 +558,36 @@ export function ErbFormModal({ mode, record, config, onClose, onSaved }: ErbForm
                 onChange={({ selectedItem }) => setField('status', selectedItem ?? '')}
                 invalid={Boolean(errors.status)}
                 invalidText={errors.status}
+                disabled={submitting}
+              />
+            </div>
+
+            <div className="erb-span-6">
+              <TextInput
+                id="erb-detentora"
+                labelText="Detentora"
+                placeholder="Ex.: Detentora S.A."
+                value={values.detentora}
+                onChange={(event) => setField('detentora', event.target.value)}
+                invalid={Boolean(errors.detentora)}
+                invalidText={errors.detentora}
+                maxLength={100}
+                autoComplete="off"
+                disabled={submitting}
+              />
+            </div>
+
+            <div className="erb-span-6">
+              <TextInput
+                id="erb-idDetentora"
+                labelText="ID Detentora"
+                placeholder="Ex.: DET-001"
+                value={values.idDetentora}
+                onChange={(event) => setField('idDetentora', event.target.value)}
+                invalid={Boolean(errors.idDetentora)}
+                invalidText={errors.idDetentora}
+                maxLength={60}
+                autoComplete="off"
                 disabled={submitting}
               />
             </div>

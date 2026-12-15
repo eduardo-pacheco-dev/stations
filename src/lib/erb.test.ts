@@ -20,6 +20,8 @@ function record(
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Ativa',
+    detentora: 'IHS Towers',
+    idDetentora: 'IHS-0001',
     logradouro: 'Avenida Paulista',
     numero: '1578',
     cidade: 'São Paulo',

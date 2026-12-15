@@ -13,12 +13,13 @@ Sistema CRUD para **Estações Rádio Base (ERBs)** feito com **React + TypeScri
 
 ## Funcionalidades
 
-- **Identificação da estação:** cada ERB tem **Site ID** e **End ID** (códigos de identificação obrigatórios), além do código interno `ERB-0001` gerado pelo sistema.
+- **Identificação da estação:** cada ERB tem **Site ID** e **End ID** (códigos de identificação obrigatórios), além do código interno `ERB-0001` gerado pelo sistema. Os campos opcionais **Detentora** (empresa detentora, até 100 caracteres) e **ID Detentora** (código da detentora, até 60 caracteres) ficam disponíveis no cadastro, na edição, nos detalhes, na busca, na tabela e na importação em massa.
 - **Latitude e longitude em dois formatos:** aceitam graus decimais (ex.: `-23,5505`) ou graus/minutos/segundos (ex.: `-23° 33' 1,8"` ou `23°33'1,8"S`). O formulário mostra a conversão para o formato oposto e os detalhes exibem os dois formatos; a planilha guarda sempre graus decimais.
-- **Listagem** paginada (10, 20 ou 50 itens por página) com ordenação por Site ID, End ID, operadora, status e data de atualização.
-- **Busca** tolerante a acentos e caixa em Site ID, End ID, código interno, operadora, tecnologia, endereço, cidade, UF, CEP, bandas e tipo de estrutura.
+- **Listagem** paginada (10, 20 ou 50 itens por página) com ordenação por Site ID, End ID, operadora, status e data de atualização. A filtragem, a ordenação, o resumo e a paginação são calculados no servidor: o navegador recebe somente a página atual, sem carregar todas as ERBs de uma vez.
+- **Busca** tolerante a acentos e caixa em Site ID, End ID, código interno, operadora, Detentora, ID Detentora, tecnologia, endereço, cidade, UF, CEP, bandas e tipo de estrutura.
 - **Filtros** combináveis por status, operadora e UF, com contagem de resultados e limpeza em um clique.
 - **Página de configurações** (`#configuracoes`): adicionar e remover **operadoras**, **tecnologias** e **status** sem alterar código. As listas alimentam automaticamente formulários, filtros, validações de planilha e cores das tags.
+- **Importação em massa com status** (`#importar`): upload de planilhas `.xlsx`, `.xls` ou `.csv` com pré-visualização, validação linha a linha, envio em lotes de 25, barra de progresso, status de cada etapa (`Aguardando arquivo`, `Lendo arquivo`, `Pronto para importar`, `Importando`, `Concluído`, `Concluído com erros`, `Cancelado`, `Erro`), contadores, cancelamento, tabela de erros e relatório CSV para correção. Inclui modelos `.xlsx` e `.csv` para download.
 - **Resumo** em tiles: total de ERBs, ativas, em manutenção e inativas (com planejadas e percentuais).
 - **Cadastro e edição** em modal com seções (Identificação, Localização, Dados técnicos), validação campo a campo, máscara de CEP, contador de caracteres e prevenção de envio duplicado.
 - **Busca automática de endereço:** ao digitar um CEP completo o endereço é preenchido pelo ViaCEP; ao sair dos campos de latitude/longitude com ambas válidas, o endereço é preenchido pelo Photon/OpenStreetMap. A busca é assíncrona, cancelável, com cache em memória e avisos que nunca bloqueiam o preenchimento manual.
@@ -37,8 +38,8 @@ Sistema CRUD para **Estações Rádio Base (ERBs)** feito com **React + TypeScri
 │  ├─ Code.gs                # Backend: doGet + CRUD + validação + acesso à planilha
 │  └─ Index.html             # Build single-file gerado pelo Vite (não editar à mão)
 ├─ src/
-│  ├─ components/            # Componentes React (Carbon): tabela, toolbar, modais, ConfigPage...
-│  ├─ lib/                   # Regras puras: validação, coordenadas (decimal/DMS), opções, filtros, resumo...
+│  ├─ components/            # React (Carbon): tabela, modais, ConfigPage, ImportPage...
+│  ├─ lib/                   # Regras puras: validação, coordenadas, opções, importação (CSV/XLSX), filtros...
 │  ├─ services/
 │  │  ├─ api.ts              # Adaptador google.script.run (envelopes ok/error)
 │  │  ├─ mockApi.ts          # Backend de demonstração em localStorage (somente dev/testes)
@@ -58,7 +59,7 @@ Sistema CRUD para **Estações Rádio Base (ERBs)** feito com **React + TypeScri
 ### Fluxo de dados
 
 1. O navegador abre o web app; `doGet()` devolve `Index.html` (JS, CSS e fontes em um só arquivo).
-2. O front-end chama `google.script.run.listarErbs/criarErb/atualizarErb/excluirErb` e, para as listas configuráveis, `obterConfiguracoes/adicionarOpcao/removerOpcao`.
+2. O front-end chama `google.script.run.consultarErbs` para obter apenas a página atual da listagem (com busca, filtros, ordenação, paginação e resumo resolvidos no servidor), `criarErb/atualizarErb/excluirErb`, `importarErbs` (lotes da importação em massa) e, para as listas configuráveis, `obterConfiguracoes/adicionarOpcao/removerOpcao` (que também devolvem a contagem de uso por opção). A função `listarErbs` continua disponível na API para leitura completa quando necessário, mas não é usada pela listagem principal.
 3. O backend valida e normaliza os dados, adquire um `LockService` lock e grava/lê as abas `ERBs` e `Configuracoes` da planilha.
 4. As funções públicas retornam sempre um envelope `{ ok: true, data }` ou `{ ok: false, error: { code, message, fields } }`; o front-end converte `error.fields` em erros por campo do formulário.
 5. A navegação entre **Estações** e **Configurações** usa o hash da URL (`#estacoes` / `#configuracoes`), sem roteador externo.
@@ -101,18 +102,23 @@ A planilha contém duas abas gerenciadas pelo app: `ERBs` (registros) e `Configu
 | D | `operadora` | Lista configurável (padrão: Vivo, Claro, TIM, Oi, Algar Telecom, Outra) |
 | E | `tecnologia` | Lista configurável (padrão: 5G NR, 4G LTE, 3G UMTS, 2G GSM, NB-IoT) |
 | F | `status` | Lista configurável (padrão: Ativa, Em manutenção, Inativa, Planejada) |
-| G–J | `logradouro`, `numero`, `cidade`, `uf` | Logradouro, cidade e UF obrigatórios |
-| K | `cep` | Opcional; normalizado para `00000-000` |
-| L–M | `latitude`, `longitude` | Obrigatórias e persistidas em graus decimais; aceitam entrada decimal ou DMS no formulário. Latitude −90…90, longitude −180…180 |
-| N–O | `tipoEstrutura`, `altura` | Tipo obrigatório; altura opcional (0 < m ≤ 300) |
-| P | `bandas` | Opcional, até 120 caracteres |
-| Q | `dataAtivacao` | Opcional, `aaaa-mm-dd` (aceita datas futuras) |
-| R | `observacoes` | Opcional, até 1000 caracteres, com quebras de linha |
-| S–T | `criadoEm`, `atualizadoEm` | ISO 8601 em UTC, gerados pelo servidor |
+| G | `detentora` | **Detentora** — opcional, até 100 caracteres |
+| H | `idDetentora` | **ID Detentora** — opcional, até 60 caracteres |
+| I–L | `logradouro`, `numero`, `cidade`, `uf` | Logradouro, cidade e UF obrigatórios |
+| M | `cep` | Opcional; normalizado para `00000-000` |
+| N–O | `latitude`, `longitude` | Obrigatórias e persistidas em graus decimais; aceitam entrada decimal ou DMS no formulário. Latitude −90…90, longitude −180…180 |
+| P–Q | `tipoEstrutura`, `altura` | Tipo obrigatório; altura opcional (0 < m ≤ 300) |
+| R | `bandas` | Opcional, até 120 caracteres |
+| S | `dataAtivacao` | Opcional, `aaaa-mm-dd` (aceita datas futuras) |
+| T | `observacoes` | Opcional, até 1000 caracteres, com quebras de linha |
+| U–V | `criadoEm`, `atualizadoEm` | ISO 8601 em UTC, gerados pelo servidor |
 
-**Migração automática:** abas criadas na versão anterior (com a coluna `nome` e sem `endId`) são convertidas na primeira leitura: a coluna `nome` passa a ser `siteId`, uma coluna `endId` é inserida em C e os dados existentes são preservados (o End ID fica vazio até ser preenchido em uma edição). A migração é idempotente e roda sob o lock do script.
+**Migração automática:** abas de versões anteriores são convertidas na primeira leitura, de forma idempotente e sob o lock do script, preservando os dados existentes:
 
-Se a aba `ERBs` já existir com dados e o cabeçalho não corresponder às 20 colunas atuais nem ao formato legado, o backend retorna `CONFIG_ERROR` em vez de sobrescrever dados.
+- **Formato inicial (19 colunas, com `nome` e sem `endId`):** `nome` passa a ser `siteId`, `endId` é inserido em C e `detentora`/`idDetentora` em G/H.
+- **Formato imediatamente anterior (20 colunas, sem Detentora/ID Detentora):** `detentora` e `idDetentora` são inseridos em G/H e as demais colunas são deslocadas em bloco.
+
+Nos registros migrados, End ID, Detentora e ID Detentora ficam vazios até serem preenchidos em uma edição (os dois últimos são opcionais). Se a aba `ERBs` já existir com dados e o cabeçalho não corresponder às 22 colunas atuais nem a um dos formatos anteriores, o backend retorna `CONFIG_ERROR` em vez de sobrescrever dados.
 
 #### Aba `Configuracoes`
 
@@ -127,6 +133,20 @@ Se a aba `ERBs` já existir com dados e o cabeçalho não corresponder às 20 co
 - **Remoção bloqueada:** não é permitido remover a última opção de uma lista nem uma opção usada por alguma ERB (`LAST_OPTION` / `OPTION_IN_USE`). A página mostra quantas ERBs usam cada opção.
 - Ao adicionar/remover, as validações de lista da aba `ERBs` são atualizadas e, para status, as regras de formatação condicional são recalculadas (status personalizados recebem cores de fallback da paleta Carbon).
 - `tipoEstrutura` e `uf` continuam sendo listas fixas do sistema.
+
+### Importação em massa (`#importar`)
+
+A página **Importar** é acessível pelo menu do cabeçalho (ou pelo ícone de upload no celular) e funciona em duas etapas: primeiro o arquivo é lido e pré-visualizado no navegador; depois o usuário confirma e acompanha o status do envio.
+
+- **Formatos aceitos:** `.xlsx`, `.xls` e `.csv` (até 5 MB e 1.000 linhas de dados por arquivo). O CSV aceita separadores `;`, `,` ou tabulação e codificação UTF-8 ou Windows-1252.
+- **Modelos:** `Baixar modelo (.xlsx)` gera uma planilha com a aba `ERBs` (somente cabeçalho) e a aba `Instruções` (regras e exemplo de cada coluna); `Baixar modelo (.csv)` gera o cabeçalho separado por `;` com BOM.
+- **Colunas:** Site ID, End ID, Operadora, Tecnologia, Status, Detentora, ID Detentora, Logradouro, Número, Cidade, UF, CEP, Latitude, Longitude, Tipo de estrutura, Altura (m), Bandas, Data de ativação e Observações (19 colunas no total; Detentora e ID Detentora são opcionais e arquivos antigos sem essas colunas continuam aceitos). São aceitos os rótulos do modelo ou aliases sem acento/caixa (`site_id`, `end_id`, `id_detentora`, `tipo_estrutura` etc.); colunas desconhecidas são ignoradas e informadas na pré-visualização.
+- **Cabeçalho:** pode estar na primeira linha ou abaixo de linhas de título (buscado nas 15 primeiras linhas). Colunas obrigatórias ausentes ou duplicadas geram status **Erro** antes do envio.
+- **Normalização automática antes da validação:** Operadora, Tecnologia, Status e Tipo de estrutura são associados às listas configuradas sem diferenciar caixa/acentos; CEP numérico sem zero à esquerda é completado; datas `dd/mm/aaaa` viram `aaaa-mm-dd`; altura com unidade (`42 m`) é convertida para metros; latitude/longitude aceitam graus decimais ou DMS.
+- **Validação e envio:** cada linha é validada com as mesmas regras do cadastro individual. Linhas inválidas não são enviadas e já entram no relatório; as válidas são enviadas em lotes de 25 pela função `importarErbs`, que valida novamente no servidor, reserva os códigos internos em sequência e grava o lote em bloco sob lock. Linhas vazias são ignoradas.
+- **Status do upload:** card dedicado com etiqueta de status, mensagem da etapa, barra de progresso (`X de Y linhas processadas (%)`), contadores (Total, Importadas, Com erro, Pendentes), botão **Cancelar importação** durante o envio e **Nova importação** ao final. O status é mantido na página; recarregar ou sair da página interrompe os lotes seguintes (o lote já em andamento é concluído e incorporado à listagem).
+- **Resultado parcial:** ao final, linhas válidas já estão cadastradas mesmo quando há erros. As linhas com erro aparecem em uma tabela com número da linha, Site ID, End ID e a descrição completa do problema, e podem ser baixadas em `relatorio-erros-importacao.csv` para correção.
+- **Sem recursos extras no Apps Script:** toda a leitura de CSV/XLSX é feita no navegador com a biblioteca SheetJS (`xlsx`); o servidor recebe apenas objetos já estruturados e usa a planilha existente, sem nova aba, gatilho ou permissão.
 
 ## Desenvolvimento local
 
@@ -186,6 +206,7 @@ Observações:
 
 - Validação **no cliente e no servidor** (tipos, listas permitidas, faixas de coordenadas, datas reais, tamanhos e CEP).
 - Listas configuráveis validadas nas duas camadas: duplicatas normalizadas (sem caixa/acentos), limite de 60 caracteres, sem vírgulas e proteção contra remoção de opções em uso ou da última opção.
+- Importação em massa: o servidor aceita apenas lotes de até 50 linhas, revalida cada linha com as regras completas (inclusive listas configuráveis), neutraliza fórmulas, amplia a aba quando necessário e mantém o lock durante todo o lote. O limite de 1.000 linhas e 5 MB é aplicado no cliente; arquivos maiores devem ser divididos.
 - `LockService.getScriptLock()` serializa leituras/escritas para evitar condições de corrida entre usuários.
 - Conteúdo de texto iniciado por `=`, `+`, `-`, `@`, tab ou CR é neutralizado antes de ir para a planilha (prevenção de *formula injection*), preservando o valor original na leitura.
 - Escrita em lote (`setValues`) e ampliação automática da aba quando o limite de linhas é atingido.
@@ -209,6 +230,8 @@ Observações:
 | `CONFIG_ERROR` | A aba `ERBs` ou `Configuracoes` tem colunas diferentes do esperado e já contém dados. Restaure o cabeçalho ou aponte `SPREADSHEET_ID` para outra planilha. |
 | “Opção em uso” ao remover | A operadora, tecnologia ou status é usada por uma ou mais ERBs. Altere/exclua essas ERBs antes de remover a opção. |
 | “Última opção da lista” | Cada lista precisa de pelo menos uma opção; adicione outra antes de remover a atual. |
+| Importação concluiu com erros | As linhas válidas foram cadastradas e as inválidas não. Baixe o relatório CSV, corrija as linhas apontadas e importe um novo arquivo apenas com elas para evitar duplicar as já cadastradas. |
+| Status “Cancelado” com linhas pendentes | O cancelamento ocorre após o lote em andamento terminar. As linhas pendentes não foram enviadas; importe-as em um novo arquivo. |
 | `BUSY` | Outra operação está em andamento e o lock não foi obtido em 20 s; tente novamente. |
 | A planilha não aparece | Ela é criada no Drive do **deployador** (`eduardo@aflengenharia.com`). O ID fica em `ERB_SPREADSHEET_ID` nas propriedades do script. |
 | `Skipping push` no clasp | Use `npx clasp push --force` para reenviar o manifesto e os arquivos. |
