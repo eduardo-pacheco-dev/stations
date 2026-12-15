@@ -1,4 +1,10 @@
-import type { ErbInput, ErbRecord } from '../types';
+import { DEFAULT_ERB_CONFIG } from '../constants';
+import {
+  normalizeOptionValue,
+  optionKey,
+  validateNewOption,
+} from '../lib/options';
+import type { ErbConfig, ErbInput, ErbRecord, TipoOpcao } from '../types';
 import type { ErbApi } from './api';
 import { ApiError } from './errors';
 
@@ -9,17 +15,19 @@ import { ApiError } from './errors';
  * publicado no Google Apps Script.
  */
 
-const STORAGE_KEY = 'gestao-erbs:demo-db:v1';
+const STORAGE_KEY = 'gestao-erbs:demo-db:v3';
 
 interface MockDatabase {
   records: ErbRecord[];
   lastId: number;
+  config: ErbConfig;
 }
 
 const SEED_RECORDS: ErbRecord[] = [
   {
     id: 'ERB-0001',
-    nome: 'ERB Paulista',
+    siteId: 'SPO-0001',
+    endId: 'END-0001',
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Ativa',
@@ -40,7 +48,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0002',
-    nome: 'ERB Centro Histórico',
+    siteId: 'SPO-0002',
+    endId: 'END-0002',
     operadora: 'Claro',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -61,7 +70,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0003',
-    nome: 'ERB Campinas Shopping',
+    siteId: 'CPS-0003',
+    endId: 'END-0003',
     operadora: 'TIM',
     tecnologia: '5G NR',
     status: 'Em manutenção',
@@ -82,7 +92,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0004',
-    nome: 'ERB Rio Centro',
+    siteId: 'RJO-0004',
+    endId: 'END-0004',
     operadora: 'Vivo',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -103,7 +114,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0005',
-    nome: 'ERB Copacabana',
+    siteId: 'RJO-0005',
+    endId: 'END-0005',
     operadora: 'Claro',
     tecnologia: '5G NR',
     status: 'Ativa',
@@ -124,7 +136,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0006',
-    nome: 'ERB Savassi',
+    siteId: 'BHZ-0006',
+    endId: 'END-0006',
     operadora: 'TIM',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -145,7 +158,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0007',
-    nome: 'ERB Pampulha',
+    siteId: 'BHZ-0007',
+    endId: 'END-0007',
     operadora: 'Oi',
     tecnologia: '3G UMTS',
     status: 'Inativa',
@@ -166,7 +180,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0008',
-    nome: 'ERB Batel',
+    siteId: 'CWB-0008',
+    endId: 'END-0008',
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Ativa',
@@ -187,7 +202,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0009',
-    nome: 'ERB CIC',
+    siteId: 'CWB-0009',
+    endId: 'END-0009',
     operadora: 'Claro',
     tecnologia: '4G LTE',
     status: 'Planejada',
@@ -208,7 +224,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0010',
-    nome: 'ERB Moinhos',
+    siteId: 'POA-0010',
+    endId: 'END-0010',
     operadora: 'TIM',
     tecnologia: '5G NR',
     status: 'Em manutenção',
@@ -229,7 +246,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0011',
-    nome: 'ERB Mercado Público',
+    siteId: 'POA-0011',
+    endId: 'END-0011',
     operadora: 'Vivo',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -250,7 +268,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0012',
-    nome: 'ERB Pelourinho',
+    siteId: 'SSA-0012',
+    endId: 'END-0012',
     operadora: 'Claro',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -271,7 +290,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0013',
-    nome: 'ERB Boa Viagem',
+    siteId: 'REC-0013',
+    endId: 'END-0013',
     operadora: 'TIM',
     tecnologia: '5G NR',
     status: 'Ativa',
@@ -292,7 +312,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0014',
-    nome: 'ERB Asa Sul',
+    siteId: 'BSB-0014',
+    endId: 'END-0014',
     operadora: 'Vivo',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -313,7 +334,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0015',
-    nome: 'ERB Água Verde',
+    siteId: 'CWB-0015',
+    endId: 'END-0015',
     operadora: 'Claro',
     tecnologia: 'NB-IoT',
     status: 'Ativa',
@@ -334,7 +356,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0016',
-    nome: 'ERB Meireles',
+    siteId: 'FOR-0016',
+    endId: 'END-0016',
     operadora: 'Oi',
     tecnologia: '4G LTE',
     status: 'Inativa',
@@ -355,7 +378,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0017',
-    nome: 'ERB Lagoa da Conceição',
+    siteId: 'FLN-0017',
+    endId: 'END-0017',
     operadora: 'TIM',
     tecnologia: '4G LTE',
     status: 'Planejada',
@@ -376,7 +400,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0018',
-    nome: 'ERB Setor Bueno',
+    siteId: 'GYN-0018',
+    endId: 'END-0018',
     operadora: 'Algar Telecom',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -397,7 +422,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0019',
-    nome: 'ERB Iracema',
+    siteId: 'FOR-0019',
+    endId: 'END-0019',
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Planejada',
@@ -418,7 +444,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0020',
-    nome: 'ERB Barra da Tijuca',
+    siteId: 'RJO-0020',
+    endId: 'END-0020',
     operadora: 'Claro',
     tecnologia: '5G NR',
     status: 'Em manutenção',
@@ -439,7 +466,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0021',
-    nome: 'ERB Industrial Anhanguera',
+    siteId: 'SPO-0021',
+    endId: 'END-0021',
     operadora: 'TIM',
     tecnologia: '4G LTE',
     status: 'Ativa',
@@ -460,7 +488,8 @@ const SEED_RECORDS: ErbRecord[] = [
   },
   {
     id: 'ERB-0022',
-    nome: 'ERB Triângulo',
+    siteId: 'UDI-0022',
+    endId: 'END-0022',
     operadora: 'Algar Telecom',
     tecnologia: '5G NR',
     status: 'Ativa',
@@ -491,6 +520,7 @@ function createSeedDatabase(): MockDatabase {
   return {
     records: clone(SEED_RECORDS),
     lastId: SEED_RECORDS.length,
+    config: clone(DEFAULT_ERB_CONFIG),
   };
 }
 
@@ -502,8 +532,19 @@ function readDatabase(): MockDatabase {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<MockDatabase>;
-      if (Array.isArray(parsed.records) && typeof parsed.lastId === 'number') {
-        memoryDatabase = { records: parsed.records, lastId: parsed.lastId };
+      if (
+        Array.isArray(parsed.records) &&
+        typeof parsed.lastId === 'number' &&
+        parsed.config &&
+        Array.isArray(parsed.config.operadora) &&
+        Array.isArray(parsed.config.tecnologia) &&
+        Array.isArray(parsed.config.status)
+      ) {
+        memoryDatabase = {
+          records: parsed.records,
+          lastId: parsed.lastId,
+          config: parsed.config,
+        };
         return memoryDatabase;
       }
     }
@@ -591,6 +632,54 @@ export const mockApi: ErbApi = {
     database.records = database.records.filter((item) => item.id !== id);
     persistDatabase(database);
     return { id };
+  },
+
+  async obterConfiguracoes(): Promise<ErbConfig> {
+    await delay();
+    return clone(readDatabase().config);
+  },
+
+  async adicionarOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfig> {
+    await delay();
+    const database = readDatabase();
+    const validationError = validateNewOption(valor, database.config[tipo]);
+    if (validationError) {
+      throw new ApiError('VALIDATION_ERROR', 'Verifique o valor informado e tente novamente.', {
+        valor: validationError,
+      });
+    }
+    database.config[tipo].push(normalizeOptionValue(valor));
+    persistDatabase(database);
+    return clone(database.config);
+  },
+
+  async removerOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfig> {
+    await delay();
+    const database = readDatabase();
+    const options = database.config[tipo];
+    if (options.length <= 1) {
+      throw new ApiError(
+        'LAST_OPTION',
+        `Mantenha pelo menos uma opção cadastrada em ${tipo === 'status' ? 'Status' : tipo === 'operadora' ? 'Operadora' : 'Tecnologia'}.`
+      );
+    }
+    const key = optionKey(valor);
+    const index = options.findIndex((option) => optionKey(option) === key);
+    if (index === -1) {
+      throw new ApiError('NOT_FOUND', `A opção "${valor}" não foi encontrada.`);
+    }
+    const storedValue = options[index];
+    const usageCount = database.records.filter((record) => record[tipo] === storedValue).length;
+    if (usageCount > 0) {
+      throw new ApiError(
+        'OPTION_IN_USE',
+        `Não é possível remover "${storedValue}": ${usageCount} ${usageCount === 1 ? 'ERB utiliza' : 'ERBs utilizam'} esta opção.`,
+        { valor: `Em uso por ${usageCount} ${usageCount === 1 ? 'ERB.' : 'ERBs.'}` }
+      );
+    }
+    options.splice(index, 1);
+    persistDatabase(database);
+    return clone(database.config);
   },
 };
 

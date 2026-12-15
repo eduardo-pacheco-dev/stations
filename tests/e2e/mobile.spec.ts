@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { mockGeocoding } from './geocoding-mocks';
 
 test.describe('Layout responsivo (mobile)', () => {
   test.beforeEach(async ({ page }) => {
+    await mockGeocoding(page);
     await page.goto('/');
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
@@ -69,10 +71,43 @@ test.describe('Layout responsivo (mobile)', () => {
     await expect(page.locator('.erb-stat__value').first()).toHaveText('22');
   });
 
+  test('abre configurações pelo cabeçalho, adiciona tecnologia e volta às estações', async ({ page }) => {
+    await page.locator('.erb-header').getByRole('button', { name: 'Configurações' }).click();
+    await expect(page.locator('.erb-page__title')).toHaveText('Configurações');
+    await expect(page.locator('.erb-config-card')).toHaveCount(3);
+    await expect(page).toHaveURL(/#configuracoes$/);
+
+    const noOverflow = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(noOverflow.scrollWidth).toBe(noOverflow.innerWidth);
+
+    const techCard = page.locator('.erb-config-card', {
+      has: page.getByRole('heading', { name: 'Tecnologias', exact: true }),
+    });
+    await page.locator('#config-input-tecnologia').fill('5G RedCap');
+    await techCard.getByRole('button', { name: 'Adicionar', exact: true }).click();
+    await expect(page.locator('.erb-toast', { hasText: 'Tecnologia adicionada' })).toBeVisible();
+    await expect(techCard).toContainText('6 opções');
+    await expect(techCard).toContainText('5G RedCap');
+
+    // Remover a opção recém-adicionada (sem uso) também funciona no celular.
+    await techCard.getByRole('button', { name: 'Remover 5G RedCap' }).click();
+    await expect(page.locator('.erb-toast', { hasText: 'Tecnologia removida' })).toBeVisible();
+    await expect(techCard).toContainText('5 opções');
+
+    await page.getByRole('button', { name: 'Voltar para estações' }).click();
+    await expect(page.locator('.erb-page__title')).toHaveText('Estações Rádio Base');
+    await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
+    await expect(page).toHaveURL(/#estacoes$/);
+  });
+
   test('detalhes e exclusão funcionam em tela pequena', async ({ page }) => {
     await page.locator('.erb-name-link').first().click();
     await expect(page.locator('#erb-details-modal')).toBeVisible();
-    await expect(page.locator('.erb-details__title')).toHaveText('ERB Triângulo');
+    await expect(page.locator('.erb-details__title')).toHaveText('UDI-0022');
+    await expect(page.locator('#erb-details-modal')).toContainText('End ID END-0022');
 
     const detailsBox = await page.locator('#erb-details-modal .cds--modal-container').boundingBox();
     const viewport = page.viewportSize();

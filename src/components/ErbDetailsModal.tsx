@@ -8,6 +8,7 @@ import {
   StructuredListWrapper,
 } from '@carbon/react';
 import { Edit } from '@carbon/icons-react';
+import { formatCoordinateDms } from '../lib/coordinates';
 import {
   formatAddress,
   formatCep,
@@ -63,9 +64,9 @@ export function ErbDetailsModal({ record, onClose, onEdit }: ErbDetailsModalProp
     >
       <div className="erb-details__hero">
         <div className="erb-details__identity">
-          <h3 className="erb-details__title">{record.nome}</h3>
+          <h3 className="erb-details__title">{record.siteId || 'Site ID não informado'}</h3>
           <p className="erb-details__subtitle">
-            {record.operadora} · {record.tecnologia}
+            End ID {record.endId || 'não informado'} · {record.operadora} · {record.tecnologia}
           </p>
         </div>
         <StatusTag status={record.status} />
@@ -73,17 +74,39 @@ export function ErbDetailsModal({ record, onClose, onEdit }: ErbDetailsModalProp
 
       <StructuredListWrapper
         isFlush
-        aria-label={`Informações de ${record.nome}`}
+        aria-label={`Informações de ${record.siteId || record.id}`}
         className="erb-details-list"
       >
         <StructuredListBody>
+          <DetailRow label="Site ID">
+            {record.siteId || <span className="erb-details__value--muted">Não informado</span>}
+          </DetailRow>
+          <DetailRow label="End ID">
+            {record.endId || <span className="erb-details__value--muted">Não informado</span>}
+          </DetailRow>
+          <DetailRow label="Código interno">
+            <span className="erb-code">{record.id}</span>
+          </DetailRow>
           <DetailRow label="Operadora">{record.operadora}</DetailRow>
           <DetailRow label="Tecnologia">{record.tecnologia}</DetailRow>
           <DetailRow label="Endereço">{formatAddress(record)}</DetailRow>
           <DetailRow label="CEP">{formatCep(record.cep)}</DetailRow>
-          <DetailRow label="Coordenadas">
-            <span className="erb-mono">
-              {formatCoordinate(record.latitude)}, {formatCoordinate(record.longitude)}
+          <DetailRow label="Latitude">
+            <span className="erb-coordinate-values">
+              <span className="erb-mono" title="Graus decimais">{formatCoordinate(record.latitude)}</span>
+              <span className="erb-coordinate-values__separator" aria-hidden="true">·</span>
+              <span className="erb-mono" title="Graus, minutos e segundos">
+                {formatCoordinateDms(record.latitude, 'lat')}
+              </span>
+            </span>
+          </DetailRow>
+          <DetailRow label="Longitude">
+            <span className="erb-coordinate-values">
+              <span className="erb-mono" title="Graus decimais">{formatCoordinate(record.longitude)}</span>
+              <span className="erb-coordinate-values__separator" aria-hidden="true">·</span>
+              <span className="erb-mono" title="Graus, minutos e segundos">
+                {formatCoordinateDms(record.longitude, 'lng')}
+              </span>
             </span>
           </DetailRow>
           <DetailRow label="Estrutura">

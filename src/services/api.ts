@@ -1,4 +1,4 @@
-import type { ErbInput, ErbRecord } from '../types';
+import type { ErbConfig, ErbInput, ErbRecord, TipoOpcao } from '../types';
 import { ApiError } from './errors';
 import { mockApi } from './mockApi';
 
@@ -7,6 +7,9 @@ export interface ErbApi {
   criarErb(input: ErbInput): Promise<ErbRecord>;
   atualizarErb(id: string, input: ErbInput): Promise<ErbRecord>;
   excluirErb(id: string): Promise<{ id: string }>;
+  obterConfiguracoes(): Promise<ErbConfig>;
+  adicionarOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfig>;
+  removerOpcao(tipo: TipoOpcao, valor: string): Promise<ErbConfig>;
 }
 
 interface GoogleScriptRunner {
@@ -137,6 +140,15 @@ const gasApi: ErbApi = {
   },
   excluirErb(id) {
     return callServer<{ id: string }>('excluirErb', id);
+  },
+  obterConfiguracoes() {
+    return callServer<ErbConfig>('obterConfiguracoes');
+  },
+  adicionarOpcao(tipo, valor) {
+    return callServer<ErbConfig>('adicionarOpcao', tipo, valor);
+  },
+  removerOpcao(tipo, valor) {
+    return callServer<ErbConfig>('removerOpcao', tipo, valor);
   },
 };
 

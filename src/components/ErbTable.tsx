@@ -31,8 +31,8 @@ interface SortableHeader {
 }
 
 const SORTABLE_HEADERS: SortableHeader[] = [
-  { key: 'id', label: 'Código', className: 'erb-col-code' },
-  { key: 'nome', label: 'Nome', className: 'erb-col-name' },
+  { key: 'siteId', label: 'Site ID', className: 'erb-col-site' },
+  { key: 'endId', label: 'End ID', className: 'erb-col-end' },
   { key: 'operadora', label: 'Operadora', className: 'erb-col-operator' },
 ];
 
@@ -142,19 +142,19 @@ export function ErbTable({
           <TableBody>
             {records.map((record) => (
               <TableRow key={record.id}>
-                <TableCell className="erb-col-code">
-                  <span className="erb-code">{record.id}</span>
-                </TableCell>
-                <TableCell className="erb-col-name">
+                <TableCell className="erb-col-site">
                   <button
                     type="button"
                     className="erb-name-link"
                     onClick={() => onView(record)}
-                    title={`Visualizar ${record.nome}`}
+                    title={`Visualizar ${record.siteId || record.id}`}
                   >
-                    {record.nome}
+                    {record.siteId || '—'}
                   </button>
-                  <span className="erb-cell-secondary">{record.tipoEstrutura}</span>
+                  <span className="erb-cell-secondary erb-code">{record.id}</span>
+                </TableCell>
+                <TableCell className="erb-col-end">
+                  <span className="erb-end-id">{record.endId || '—'}</span>
                 </TableCell>
                 <TableCell className="erb-col-operator">{record.operadora}</TableCell>
                 <TableCell className="erb-col-tech">
@@ -183,7 +183,7 @@ export function ErbTable({
                     <IconButton
                       kind="ghost"
                       size="sm"
-                      label={`Visualizar ${record.id}`}
+                      label={`Visualizar ${record.siteId || record.id}`}
                       onClick={() => onView(record)}
                       className="erb-row-action"
                     >
@@ -192,7 +192,7 @@ export function ErbTable({
                     <IconButton
                       kind="ghost"
                       size="sm"
-                      label={`Editar ${record.id}`}
+                      label={`Editar ${record.siteId || record.id}`}
                       onClick={() => onEdit(record)}
                       className="erb-row-action"
                     >
@@ -201,7 +201,7 @@ export function ErbTable({
                     <IconButton
                       kind="ghost"
                       size="sm"
-                      label={`Excluir ${record.id}`}
+                      label={`Excluir ${record.siteId || record.id}`}
                       onClick={() => onDelete(record)}
                       className="erb-row-action erb-row-action--danger"
                     >

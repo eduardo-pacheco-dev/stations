@@ -14,8 +14,8 @@ interface ErbTableSkeletonProps {
 }
 
 const COLUMNS = [
-  { label: 'Código', className: 'erb-col-code', width: '72%' },
-  { label: 'Nome', className: 'erb-col-name', width: '85%' },
+  { label: 'Site ID', className: 'erb-col-site', width: '80%' },
+  { label: 'End ID', className: 'erb-col-end', width: '72%' },
   { label: 'Operadora', className: 'erb-col-operator', width: '70%' },
   { label: 'Tecnologia', className: 'erb-col-tech', width: '65%' },
   { label: 'Localização', className: 'erb-col-location', width: '80%' },

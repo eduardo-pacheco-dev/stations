@@ -1,20 +1,20 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
   Button,
   Dropdown,
+  InlineLoading,
   InlineNotification,
   Modal,
   TextArea,
   TextInput,
 } from '@carbon/react';
+import { CheckmarkFilled, WarningFilled } from '@carbon/icons-react';
+import { ERB_TIPOS_ESTRUTURA, ERB_UFS } from '../constants';
 import {
-  ERB_OPERADORAS,
-  ERB_STATUS,
-  ERB_TECNOLOGIAS,
-  ERB_TIPOS_ESTRUTURA,
-  ERB_UFS,
-} from '../constants';
+  coordinateHelperText,
+  parseCoordinateInput,
+} from '../lib/coordinates';
 import {
   createEmptyFormValues,
   formatCepInput,
@@ -23,7 +23,13 @@ import {
 } from '../lib/validation';
 import { api } from '../services/api';
 import { getErrorMessage, isApiError } from '../services/errors';
+import {
+  AddressLookupError,
+  buscarEnderecoPorCep,
+  buscarEnderecoPorCoordenadas,
+} from '../services/geocoding';
 import type {
+  ErbConfig,
   ErbField,
   ErbFormErrors,
   ErbFormValues,
@@ -33,18 +39,17 @@ import type {
 interface ErbFormModalProps {
   mode: 'create' | 'edit';
   record: ErbRecord | null;
+  config: ErbConfig;
   onClose: () => void;
   onSaved: (record: ErbRecord, mode: 'create' | 'edit') => void;
 }
 
-const OPERADORA_ITEMS: string[] = [...ERB_OPERADORAS];
-const TECNOLOGIA_ITEMS: string[] = [...ERB_TECNOLOGIAS];
-const STATUS_ITEMS: string[] = [...ERB_STATUS];
 const TIPO_ESTRUTURA_ITEMS: string[] = [...ERB_TIPOS_ESTRUTURA];
 const UF_ITEMS: string[] = [...ERB_UFS];
 
 const FIELD_ORDER: ErbField[] = [
-  'nome',
+  'siteId',
+  'endId',
   'operadora',
   'tecnologia',
   'status',
@@ -62,6 +67,31 @@ const FIELD_ORDER: ErbField[] = [
   'observacoes',
 ];
 
+type LookupState = {
+  status: 'loading' | 'success' | 'error';
+  message: string;
+};
+
+function LookupFeedback({ state, hint }: { state: LookupState | null; hint: string }) {
+  if (!state) {
+    return <p className="erb-lookup erb-lookup--hint">{hint}</p>;
+  }
+  if (state.status === 'loading') {
+    return (
+      <div className="erb-lookup erb-lookup--loading" role="status" aria-live="polite">
+        <InlineLoading status="active" description={state.message} iconDescription="Buscando endereço" />
+      </div>
+    );
+  }
+  const Icon = state.status === 'success' ? CheckmarkFilled : WarningFilled;
+  return (
+    <p className={`erb-lookup erb-lookup--${state.status}`} role="status" aria-live="polite">
+      <Icon size={16} className="erb-lookup__icon" aria-hidden="true" />
+      <span>{state.message}</span>
+    </p>
+  );
+}
+
 function FieldLabel({ text, required = false }: { text: string; required?: boolean }): ReactNode {
   return (
     <>
@@ -76,7 +106,7 @@ function FieldLabel({ text, required = false }: { text: string; required?: boole
   );
 }
 
-export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalProps) {
+export function ErbFormModal({ mode, record, config, onClose, onSaved }: ErbFormModalProps) {
   const isEdit = mode === 'edit' && record !== null;
   const [values, setValues] = useState<ErbFormValues>(() =>
     isEdit && record ? recordToFormValues(record) : createEmptyFormValues()
@@ -86,9 +116,237 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
 
+  const [cepLookup, setCepLookup] = useState<LookupState | null>(null);
+  const [coordinateLookup, setCoordinateLookup] = useState<LookupState | null>(null);
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const cepTimerRef = useRef<number | null>(null);
+  const cepAbortRef = useRef<AbortController | null>(null);
+  const coordinateTimerRef = useRef<number | null>(null);
+  const coordinateAbortRef = useRef<AbortController | null>(null);
+
   const fieldErrorCount = Object.keys(errors).filter((key) => key !== '_form' && key !== 'id').length;
 
+  const clearCepPending = () => {
+    if (cepTimerRef.current !== null) {
+      window.clearTimeout(cepTimerRef.current);
+      cepTimerRef.current = null;
+    }
+    if (cepAbortRef.current) {
+      cepAbortRef.current.abort();
+      cepAbortRef.current = null;
+    }
+  };
+
+  const cancelCepLookup = () => {
+    clearCepPending();
+    setCepLookup(null);
+  };
+
+  const clearCoordinatePending = () => {
+    if (coordinateTimerRef.current !== null) {
+      window.clearTimeout(coordinateTimerRef.current);
+      coordinateTimerRef.current = null;
+    }
+    if (coordinateAbortRef.current) {
+      coordinateAbortRef.current.abort();
+      coordinateAbortRef.current = null;
+    }
+  };
+
+  const cancelCoordinateLookup = () => {
+    clearCoordinatePending();
+    setCoordinateLookup(null);
+  };
+
+  useEffect(
+    () => () => {
+      if (cepTimerRef.current !== null) {
+        window.clearTimeout(cepTimerRef.current);
+      }
+      cepAbortRef.current?.abort();
+      if (coordinateTimerRef.current !== null) {
+        window.clearTimeout(coordinateTimerRef.current);
+      }
+      coordinateAbortRef.current?.abort();
+    },
+    []
+  );
+
+  const applyAddressFields = (updates: Partial<ErbFormValues>) => {
+    const fields = Object.keys(updates) as ErbField[];
+    setValues((previous) => ({ ...previous, ...updates }));
+    setErrors((previous) => {
+      if (!fields.some((field) => Boolean(previous[field])) && !previous._form) {
+        return previous;
+      }
+      const next = { ...previous };
+      for (const field of fields) {
+        delete next[field];
+      }
+      delete next._form;
+      return next;
+    });
+    if (submitError) {
+      setSubmitError(null);
+    }
+  };
+
+  const runCepLookup = async (cepValue: string) => {
+    if (cepAbortRef.current) {
+      cepAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    cepAbortRef.current = controller;
+    setCepLookup({ status: 'loading', message: 'Buscando endereço pelo CEP...' });
+
+    try {
+      const result = await buscarEnderecoPorCep(cepValue, controller.signal);
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      const updates: Partial<ErbFormValues> = {};
+      if (result.logradouro) updates.logradouro = result.logradouro.slice(0, 150);
+      if (result.cidade) updates.cidade = result.cidade.slice(0, 80);
+      if (result.uf) updates.uf = result.uf;
+
+      if (Object.keys(updates).length === 0) {
+        setCepLookup({
+          status: 'error',
+          message: 'Nenhum endereço encontrado para o CEP informado. Preencha o endereço manualmente.',
+        });
+        return;
+      }
+
+      applyAddressFields(updates);
+      setCepLookup({
+        status: 'success',
+        message: result.logradouro
+          ? 'Endereço preenchido pelo CEP.'
+          : 'Cidade e UF preenchidas pelo CEP. Informe o logradouro.',
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setCepLookup({
+        status: 'error',
+        message:
+          error instanceof AddressLookupError
+            ? error.message
+            : 'Não foi possível buscar o endereço pelo CEP. Preencha o endereço manualmente.',
+      });
+    } finally {
+      if (cepAbortRef.current === controller) {
+        cepAbortRef.current = null;
+      }
+    }
+  };
+
+  const scheduleCepLookup = (cepValue: string) => {
+    clearCepPending();
+    setCepLookup(null);
+    if (cepValue.replace(/\D/g, '').length !== 8) {
+      return;
+    }
+    cepTimerRef.current = window.setTimeout(() => {
+      cepTimerRef.current = null;
+      void runCepLookup(cepValue);
+    }, 400);
+  };
+
+  const runCoordinateLookup = async (latitude: number, longitude: number) => {
+    if (coordinateAbortRef.current) {
+      coordinateAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    coordinateAbortRef.current = controller;
+    setCoordinateLookup({ status: 'loading', message: 'Buscando endereço pelas coordenadas...' });
+
+    try {
+      const result = await buscarEnderecoPorCoordenadas(latitude, longitude, controller.signal);
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      const updates: Partial<ErbFormValues> = {};
+      if (result.logradouro) updates.logradouro = result.logradouro.slice(0, 150);
+      if (result.cidade) updates.cidade = result.cidade.slice(0, 80);
+      if (result.uf) updates.uf = result.uf;
+      if (result.cep) updates.cep = result.cep;
+      if (result.numero && !valuesRef.current.numero.trim()) {
+        updates.numero = result.numero.slice(0, 20);
+      }
+
+      if (Object.keys(updates).length === 0) {
+        setCoordinateLookup({
+          status: 'error',
+          message:
+            'Nenhum endereço encontrado para essas coordenadas. Confira os valores ou preencha o endereço manualmente.',
+        });
+        return;
+      }
+
+      applyAddressFields(updates);
+      setCoordinateLookup({
+        status: 'success',
+        message: result.logradouro
+          ? 'Endereço preenchido pelas coordenadas.'
+          : 'Localização preenchida pelas coordenadas. Confira o logradouro.',
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setCoordinateLookup({
+        status: 'error',
+        message:
+          error instanceof AddressLookupError
+            ? error.message
+            : 'Não foi possível buscar o endereço pelas coordenadas. Preencha o endereço manualmente.',
+      });
+    } finally {
+      if (coordinateAbortRef.current === controller) {
+        coordinateAbortRef.current = null;
+      }
+    }
+  };
+
+  const scheduleCoordinateLookup = () => {
+    clearCoordinatePending();
+    setCoordinateLookup(null);
+    const latitude = parseCoordinateInput(valuesRef.current.latitude, 'lat');
+    const longitude = parseCoordinateInput(valuesRef.current.longitude, 'lng');
+    if (latitude === null || longitude === null) {
+      return;
+    }
+    coordinateTimerRef.current = window.setTimeout(() => {
+      coordinateTimerRef.current = null;
+      void runCoordinateLookup(latitude, longitude);
+    }, 350);
+  };
+
+  const handleCoordinateFocus = () => {
+    if (coordinateTimerRef.current !== null) {
+      window.clearTimeout(coordinateTimerRef.current);
+      coordinateTimerRef.current = null;
+    }
+    if (coordinateAbortRef.current) {
+      coordinateAbortRef.current.abort();
+      coordinateAbortRef.current = null;
+      setCoordinateLookup((previous) => (previous?.status === 'loading' ? null : previous));
+    }
+  };
+
   const setField = (field: ErbField, value: string) => {
+    if (field === 'latitude' || field === 'longitude') {
+      cancelCoordinateLookup();
+    } else if (field === 'logradouro' || field === 'numero' || field === 'cidade' || field === 'uf') {
+      cancelCepLookup();
+      cancelCoordinateLookup();
+    }
+
     const nextValue = field === 'cep' ? formatCepInput(value) : value;
     setValues((previous) => ({ ...previous, [field]: nextValue }));
     setErrors((previous) => {
@@ -102,6 +360,10 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
     });
     if (submitError) {
       setSubmitError(null);
+    }
+
+    if (field === 'cep') {
+      scheduleCepLookup(nextValue);
     }
   };
 
@@ -123,7 +385,7 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
       return;
     }
 
-    const { errors: validationErrors, data } = validateErbForm(values);
+    const { errors: validationErrors, data } = validateErbForm(values, config);
     if (!data) {
       setErrors(validationErrors);
       setSubmitError(null);
@@ -187,7 +449,7 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
       onRequestClose={handleClose}
       preventCloseOnClickOutside
       hasScrollingContent
-      selectorPrimaryFocus="#erb-nome"
+      selectorPrimaryFocus="#erb-siteId"
       closeButtonLabel={submitting ? 'Fechamento bloqueado durante o salvamento' : 'Fechar'}
       className="erb-form-modal"
     >
@@ -222,17 +484,35 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
             Identificação
           </h3>
           <div className="erb-form-grid">
-            <div className="erb-span-12">
+            <div className="erb-span-6">
               <TextInput
-                id="erb-nome"
-                labelText={<FieldLabel text="Nome da estação" required />}
-                placeholder="Ex.: ERB Paulista — Rooftop"
-                value={values.nome}
-                onChange={(event) => setField('nome', event.target.value)}
-                invalid={Boolean(errors.nome)}
-                invalidText={errors.nome}
+                id="erb-siteId"
+                labelText={<FieldLabel text="Site ID" required />}
+                placeholder="Ex.: SPO-0135"
+                value={values.siteId}
+                onChange={(event) => setField('siteId', event.target.value)}
+                invalid={Boolean(errors.siteId)}
+                invalidText={errors.siteId}
                 maxLength={100}
                 autoComplete="off"
+                helperText="Código de identificação da estação."
+                disabled={submitting}
+                required
+              />
+            </div>
+
+            <div className="erb-span-6">
+              <TextInput
+                id="erb-endId"
+                labelText={<FieldLabel text="End ID" required />}
+                placeholder="Ex.: END-0135"
+                value={values.endId}
+                onChange={(event) => setField('endId', event.target.value)}
+                invalid={Boolean(errors.endId)}
+                invalidText={errors.endId}
+                maxLength={100}
+                autoComplete="off"
+                helperText="Código alternativo de identificação da estação."
                 disabled={submitting}
                 required
               />
@@ -243,7 +523,7 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
                 id="erb-operadora"
                 titleText={<FieldLabel text="Operadora" required />}
                 label="Selecione a operadora"
-                items={OPERADORA_ITEMS}
+                items={config.operadora}
                 selectedItem={values.operadora || null}
                 onChange={({ selectedItem }) => setField('operadora', selectedItem ?? '')}
                 invalid={Boolean(errors.operadora)}
@@ -257,7 +537,7 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
                 id="erb-tecnologia"
                 titleText={<FieldLabel text="Tecnologia" required />}
                 label="Selecione a tecnologia"
-                items={TECNOLOGIA_ITEMS}
+                items={config.tecnologia}
                 selectedItem={values.tecnologia || null}
                 onChange={({ selectedItem }) => setField('tecnologia', selectedItem ?? '')}
                 invalid={Boolean(errors.tecnologia)}
@@ -271,7 +551,7 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
                 id="erb-status"
                 titleText={<FieldLabel text="Status" required />}
                 label="Selecione o status"
-                items={STATUS_ITEMS}
+                items={config.status}
                 selectedItem={values.status || null}
                 onChange={({ selectedItem }) => setField('status', selectedItem ?? '')}
                 invalid={Boolean(errors.status)}
@@ -378,6 +658,10 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
               />
             </div>
           </div>
+          <LookupFeedback
+            state={cepLookup}
+            hint="Digite um CEP válido para preencher o endereço automaticamente (ViaCEP)."
+          />
         </section>
 
         <section className="erb-form__section" aria-labelledby="erb-form-section-tecnica">
@@ -396,7 +680,9 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
                 invalidText={errors.latitude}
                 inputMode="decimal"
                 autoComplete="off"
-                helperText="Entre -90 e 90."
+                helperText={coordinateHelperText(values.latitude, 'lat')}
+                onBlur={scheduleCoordinateLookup}
+                onFocus={handleCoordinateFocus}
                 disabled={submitting}
                 required
               />
@@ -413,7 +699,9 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
                 invalidText={errors.longitude}
                 inputMode="decimal"
                 autoComplete="off"
-                helperText="Entre -180 e 180."
+                helperText={coordinateHelperText(values.longitude, 'lng')}
+                onBlur={scheduleCoordinateLookup}
+                onFocus={handleCoordinateFocus}
                 disabled={submitting}
                 required
               />
@@ -482,6 +770,10 @@ export function ErbFormModal({ mode, record, onClose, onSaved }: ErbFormModalPro
               />
             </div>
           </div>
+          <LookupFeedback
+            state={coordinateLookup}
+            hint="Ao sair de latitude ou longitude com ambas preenchidas, o endereço é buscado automaticamente (OpenStreetMap)."
+          />
         </section>
 
         {submitting && (

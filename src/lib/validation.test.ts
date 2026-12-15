@@ -7,12 +7,17 @@ import {
   recordToFormValues,
   validateErbForm,
 } from './validation';
-import type { ErbFormValues, ErbRecord } from '../types';
+import { DEFAULT_ERB_CONFIG } from '../constants';
+import type { ErbConfig, ErbFormValues, ErbRecord } from '../types';
+
+const validate = (values: ErbFormValues, config: ErbConfig = DEFAULT_ERB_CONFIG) =>
+  validateErbForm(values, config);
 
 function validForm(overrides: Partial<ErbFormValues> = {}): ErbFormValues {
   return {
     ...createEmptyFormValues(),
-    nome: 'ERB Paulista',
+    siteId: 'SPO-0135',
+    endId: 'END-0135',
     operadora: 'Vivo',
     tecnologia: '5G NR',
     status: 'Ativa',
@@ -68,12 +73,18 @@ describe('formatCepInput / isValidDateOnly', () => {
 
 describe('validateErbForm', () => {
   it('normaliza um formulário válido', () => {
-    const result = validateErbForm(
-      validForm({ uf: 'sp', nome: '  ERB   Paulista  ', numero: '  s/n  ' })
+    const result = validate(
+      validForm({
+        uf: 'sp',
+        siteId: '  SPO-0135  ',
+        endId: '  END   0135 ',
+        numero: '  s/n  ',
+      })
     );
     expect(result.errors).toEqual({});
     expect(result.data).toEqual({
-      nome: 'ERB Paulista',
+      siteId: 'SPO-0135',
+      endId: 'END 0135',
       operadora: 'Vivo',
       tecnologia: '5G NR',
       status: 'Ativa',
@@ -93,10 +104,11 @@ describe('validateErbForm', () => {
   });
 
   it('exige todos os campos obrigatórios', () => {
-    const result = validateErbForm(createEmptyFormValues());
+    const result = validate(createEmptyFormValues());
     expect(result.data).toBeNull();
     for (const field of [
-      'nome',
+      'siteId',
+      'endId',
       'operadora',
       'tecnologia',
       'status',
@@ -118,9 +130,10 @@ describe('validateErbForm', () => {
   });
 
   it('valida limites, opções e formatos', () => {
-    const result = validateErbForm(
+    const result = validate(
       validForm({
-        nome: 'x'.repeat(101),
+        siteId: 'x'.repeat(101),
+        endId: 'y'.repeat(101),
         operadora: 'Nextel',
         tecnologia: '6G',
         status: 'Desligada',
@@ -141,7 +154,8 @@ describe('validateErbForm', () => {
 
     expect(result.data).toBeNull();
     for (const field of [
-      'nome',
+      'siteId',
+      'endId',
       'operadora',
       'tecnologia',
       'status',
@@ -163,7 +177,7 @@ describe('validateErbForm', () => {
   });
 
   it('aceita limites exatos e campos opcionais vazios', () => {
-    const result = validateErbForm(
+    const result = validate(
       validForm({
         cep: '',
         numero: '',
@@ -173,10 +187,13 @@ describe('validateErbForm', () => {
         observacoes: '',
         latitude: '-90',
         longitude: '180',
-        nome: 'x'.repeat(100),
+        siteId: 'S'.repeat(100),
+        endId: 'E'.repeat(100),
       })
     );
     expect(result.errors).toEqual({});
+    expect(result.data?.siteId).toBe('S'.repeat(100));
+    expect(result.data?.endId).toBe('E'.repeat(100));
     expect(result.data?.latitude).toBe(-90);
     expect(result.data?.longitude).toBe(180);
     expect(result.data?.altura).toBeNull();
@@ -184,16 +201,41 @@ describe('validateErbForm', () => {
   });
 
   it('rejeita altura zero/negativa e decimais ambíguos', () => {
-    expect(validateErbForm(validForm({ altura: '0' })).errors.altura).toBeTruthy();
-    expect(validateErbForm(validForm({ altura: '-2' })).errors.altura).toBeTruthy();
-    expect(validateErbForm(validForm({ latitude: '-23.5,4' })).errors.latitude).toBeTruthy();
-    expect(validateErbForm(validForm({ longitude: 'abc' })).errors.longitude).toBeTruthy();
+    expect(validate(validForm({ altura: '0' })).errors.altura).toBeTruthy();
+    expect(validate(validForm({ altura: '-2' })).errors.altura).toBeTruthy();
+    expect(validate(validForm({ latitude: '-23.5,4' })).errors.latitude).toBeTruthy();
+    expect(validate(validForm({ longitude: 'abc' })).errors.longitude).toBeTruthy();
+  });
+
+  it('aceita latitude e longitude em graus (DMS) e converte para decimal', () => {
+    const result = validate(
+      validForm({
+        latitude: "-22° 54' 3,29\"",
+        longitude: "47° 03' 37,89\" O",
+      })
+    );
+    expect(result.errors).toEqual({});
+    expect(result.data?.latitude).toBe(-22.900914);
+    expect(result.data?.longitude).toBe(-47.060525);
+
+    // Graus com hemisfério N/S/E/W e formato sem símbolos também são aceitos.
+    const hemisphere = validate(
+      validForm({ latitude: "23 33 1.8 S", longitude: "46 37 59.88 E" })
+    );
+    expect(hemisphere.errors).toEqual({});
+    expect(hemisphere.data?.latitude).toBeCloseTo(-23.5505, 6);
+    expect(hemisphere.data?.longitude).toBeCloseTo(46.6333, 6);
+
+    expect(validate(validForm({ latitude: '23° 60\' 00"' })).errors.latitude).toBeTruthy();
+    expect(validate(validForm({ latitude: '95° 00\' 00" N' })).errors.latitude).toBeTruthy();
+    expect(validate(validForm({ longitude: '46° 00\' 00" N' })).errors.longitude).toBeTruthy();
   });
 
   it('faz round-trip de um registro persistido', () => {
     const record: ErbRecord = {
       id: 'ERB-0001',
-      nome: 'ERB Paulista',
+      siteId: 'SPO-0135',
+      endId: 'END-0135',
       operadora: 'Vivo',
       tecnologia: '5G NR',
       status: 'Ativa',
@@ -217,10 +259,11 @@ describe('validateErbForm', () => {
     expect(form.altura).toBe('42');
     expect(form.latitude).toBe('-23.561684');
 
-    const { data, errors } = validateErbForm(form);
+    const { data, errors } = validate(form);
     expect(errors).toEqual({});
     expect(data).toEqual({
-      nome: record.nome,
+      siteId: record.siteId,
+      endId: record.endId,
       operadora: record.operadora,
       tecnologia: record.tecnologia,
       status: record.status,
@@ -241,12 +284,38 @@ describe('validateErbForm', () => {
 
   it('converte altura nula em campo vazio', () => {
     const form = recordToFormValues({
-      ...(validateErbForm(validForm()).data as NonNullable<ReturnType<typeof validateErbForm>['data']>),
+      ...(validate(validForm()).data as NonNullable<ReturnType<typeof validateErbForm>['data']>),
       id: 'ERB-0009',
       criadoEm: '2026-01-01T00:00:00.000Z',
       atualizadoEm: '2026-01-01T00:00:00.000Z',
       altura: null,
     });
     expect(form.altura).toBe('');
+  });
+
+  it('valida operadora, tecnologia e status contra as listas configuradas', () => {
+    const config: ErbConfig = {
+      operadora: ['Nextel Brasil'],
+      tecnologia: ['5G RedCap'],
+      status: ['Em homologação'],
+    };
+    const customForm = validForm({
+      operadora: 'Nextel Brasil',
+      tecnologia: '5G RedCap',
+      status: 'Em homologação',
+    });
+
+    const accepted = validate(customForm, config);
+    expect(accepted.errors).toEqual({});
+    expect(accepted.data?.operadora).toBe('Nextel Brasil');
+    expect(accepted.data?.tecnologia).toBe('5G RedCap');
+    expect(accepted.data?.status).toBe('Em homologação');
+
+    // Valores padrão deixam de ser aceitos quando não estão na lista configurada.
+    const rejected = validate(validForm(), config);
+    expect(rejected.data).toBeNull();
+    expect(rejected.errors.operadora).toBeTruthy();
+    expect(rejected.errors.tecnologia).toBeTruthy();
+    expect(rejected.errors.status).toBeTruthy();
   });
 });

@@ -1,5 +1,14 @@
+export type TipoOpcao = 'operadora' | 'tecnologia' | 'status';
+
+export interface ErbConfig {
+  operadora: string[];
+  tecnologia: string[];
+  status: string[];
+}
+
 export interface ErbInput {
-  nome: string;
+  siteId: string;
+  endId: string;
   operadora: string;
   tecnologia: string;
   status: string;
@@ -39,7 +48,8 @@ export interface ErbFilters {
 
 export type ErbSortKey =
   | 'id'
-  | 'nome'
+  | 'siteId'
+  | 'endId'
   | 'operadora'
   | 'tecnologia'
   | 'cidade'

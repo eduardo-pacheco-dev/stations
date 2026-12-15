@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { mockGeocoding } from './geocoding-mocks';
 
 const FORM = '#erb-form-modal';
 const DETAILS = '#erb-details-modal';
 const DELETE = '#erb-delete-modal';
 
 async function openCleanApp(page: Page) {
+  await mockGeocoding(page);
   await page.goto('/');
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
@@ -19,9 +21,12 @@ async function choose(page: Page, id: string, option: string) {
 
 async function fillRequiredFields(
   page: Page,
-  overrides: Partial<Record<'nome' | 'logradouro' | 'numero' | 'cidade' | 'latitude' | 'longitude', string>> = {}
+  overrides: Partial<
+    Record<'siteId' | 'endId' | 'logradouro' | 'numero' | 'cidade' | 'latitude' | 'longitude', string>
+  > = {}
 ) {
-  await page.locator('#erb-nome').fill(overrides.nome ?? 'ERB Nova Faria Lima');
+  await page.locator('#erb-siteId').fill(overrides.siteId ?? 'SPO-0023');
+  await page.locator('#erb-endId').fill(overrides.endId ?? 'END-0023');
   await choose(page, 'erb-operadora', 'Vivo');
   await choose(page, 'erb-tecnologia', '5G NR');
   await choose(page, 'erb-status', 'Planejada');
@@ -44,19 +49,29 @@ test.describe('Listagem e filtros', () => {
     await openCleanApp(page);
   });
 
-  test('carrega resumo, primeira página e paginação', async ({ page }) => {
+  test('carrega resumo, Site ID/End ID, primeira página e paginação', async ({ page }) => {
     await expect(page).toHaveTitle('Gestão de ERBs');
     await expect(page.locator('.erb-page__title')).toHaveText('Estações Rádio Base');
     await expect(page.locator('.erb-stat__value')).toHaveText(['22', '14', '3', '2']);
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
-    await expect(page.locator('.erb-table tbody tr').first()).toContainText('ERB Triângulo');
+
+    await expect(page.locator('.erb-table th', { hasText: 'Site ID' })).toBeVisible();
+    await expect(page.locator('.erb-table th', { hasText: 'End ID' })).toBeVisible();
+    await expect(page.locator('.erb-table th', { hasText: 'Nome' })).toHaveCount(0);
+
+    const firstRow = page.locator('.erb-table tbody tr').first();
+    await expect(firstRow).toContainText('UDI-0022');
+    await expect(firstRow).toContainText('END-0022');
+    await expect(firstRow).toContainText('ERB-0022');
+
     await expect(page.locator('.erb-toolbar__count')).toHaveText('22 estações cadastradas');
     await expect(page.locator('.erb-pagination')).toContainText('1–10 de 22 itens');
 
     // Paginação
     await page.locator('.erb-pagination .cds--pagination__button--forward').click();
     await expect(page.locator('.erb-pagination')).toContainText('11–20 de 22 itens');
-    await expect(page.locator('.erb-table tbody tr').first()).toContainText('ERB Centro Histórico');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('SPO-0002');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('END-0002');
     await page.locator('.erb-pagination .cds--pagination__button--forward').click();
     await expect(page.locator('.erb-pagination')).toContainText('21–22 de 22 itens');
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(2);
@@ -64,13 +79,19 @@ test.describe('Listagem e filtros', () => {
     await expect(page.locator('.erb-pagination')).toContainText('11–20 de 22 itens');
   });
 
-  test('busca sem acentos, filtra por status/operadora/UF e limpa filtros', async ({ page }) => {
+  test('busca por Site ID/End ID, filtra por status/operadora/UF e limpa filtros', async ({ page }) => {
     const search = page.locator('#filtro-busca');
 
     await search.fill('campinas');
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(1);
-    await expect(page.locator('.erb-table tbody tr').first()).toContainText('ERB Campinas Shopping');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('CPS-0003');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('END-0003');
     await expect(page.locator('.erb-toolbar__count')).toHaveText('1 de 22 estações');
+
+    await search.fill('end-0009');
+    await expect(page.locator('.erb-table tbody tr')).toHaveCount(1);
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('CWB-0009');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('END-0009');
 
     await page.getByRole('button', { name: 'Limpar filtros' }).first().click();
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(10);
@@ -89,7 +110,7 @@ test.describe('Listagem e filtros', () => {
 
     await choose(page, 'filtro-operadora', 'Claro');
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(1);
-    await expect(page.locator('.erb-table tbody tr').first()).toContainText('ERB CIC');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('CWB-0009');
 
     await choose(page, 'filtro-uf', 'PR');
     await expect(page.locator('.erb-table tbody tr')).toHaveCount(1);
@@ -107,24 +128,27 @@ test.describe('Listagem e filtros', () => {
     await expect(page.locator('.erb-toolbar__count')).toHaveText('22 estações cadastradas');
   });
 
-  test('ordena por nome e por data de atualização', async ({ page }) => {
+  test('ordena por Site ID, End ID e data de atualização', async ({ page }) => {
     const firstRow = page.locator('.erb-table tbody tr').first();
-    await expect(firstRow).toContainText('ERB Triângulo');
+    await expect(firstRow).toContainText('UDI-0022');
 
     // Clicar em "Atualizado em" (já ativo em DESC) alterna para ASC.
     await page.locator('.erb-table th', { hasText: 'Atualizado em' }).getByRole('button').click();
-    await expect(firstRow).toContainText('ERB Meireles');
+    await expect(firstRow).toContainText('FOR-0016');
 
     await page.locator('.erb-table th', { hasText: 'Atualizado em' }).getByRole('button').click();
-    await expect(firstRow).toContainText('ERB Triângulo');
+    await expect(firstRow).toContainText('UDI-0022');
 
-    await page.locator('.erb-table th', { hasText: 'Nome' }).getByRole('button').click();
-    await expect(firstRow).toContainText('ERB Água Verde');
-    await page.locator('.erb-table th', { hasText: 'Nome' }).getByRole('button').click();
-    await expect(firstRow).toContainText('ERB Triângulo');
+    await page.locator('.erb-table th', { hasText: 'Site ID' }).getByRole('button').click();
+    await expect(firstRow).toContainText('BHZ-0006');
+    await page.locator('.erb-table th', { hasText: 'Site ID' }).getByRole('button').click();
+    await expect(firstRow).toContainText('UDI-0022');
 
-    await page.locator('.erb-table th', { hasText: 'Código' }).getByRole('button').click();
-    await expect(firstRow).toContainText('ERB-0001');
+    await page.locator('.erb-table th', { hasText: 'End ID' }).getByRole('button').click();
+    await expect(firstRow).toContainText('END-0001');
+    await expect(firstRow).toContainText('SPO-0001');
+    await page.locator('.erb-table th', { hasText: 'End ID' }).getByRole('button').click();
+    await expect(firstRow).toContainText('END-0022');
   });
 
   test('atualiza os dados pelo botão Atualizar', async ({ page }) => {
@@ -139,21 +163,29 @@ test.describe('CRUD de ERBs', () => {
     await openCleanApp(page);
   });
 
-  test('valida campos obrigatórios antes de salvar', async ({ page }) => {
+  test('valida Site ID, End ID e demais campos obrigatórios antes de salvar', async ({ page }) => {
     await page.getByRole('button', { name: 'Nova ERB' }).click();
     await expect(page.locator(FORM)).toBeVisible();
+    await expect(page.locator(FORM)).toContainText('Site ID');
+    await expect(page.locator(FORM)).toContainText('End ID');
+    await expect(page.locator(FORM)).not.toContainText('Nome da estação');
+
     await page.locator(FORM).getByRole('button', { name: 'Cadastrar ERB' }).click();
 
     await expect(page.locator('.erb-form .cds--inline-notification')).toContainText(
       'Verifique os campos destacados'
     );
-    await expect(page.locator('.erb-form .cds--form-requirement')).toHaveCount(10);
-    await expect(page.locator('#erb-nome')).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('#erb-nome')).toBeFocused();
+    await expect(page.locator('.erb-form .cds--form-requirement')).toHaveCount(11);
+    await expect(page.locator('.erb-form')).toContainText('Site ID é obrigatório.');
+    await expect(page.locator('.erb-form')).toContainText('End ID é obrigatório.');
+    await expect(page.locator('#erb-siteId')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#erb-endId')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#erb-siteId')).toBeFocused();
 
     // Preencher o primeiro campo remove o erro dele.
-    await page.locator('#erb-nome').fill('ERB Teste');
-    await expect(page.locator('#erb-nome')).not.toHaveAttribute('aria-invalid', 'true');
+    await page.locator('#erb-siteId').fill('SPO-0023');
+    await expect(page.locator('#erb-siteId')).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#erb-endId')).toHaveAttribute('aria-invalid', 'true');
 
     // Cancelar não cria registro.
     await page.locator(FORM).getByRole('button', { name: 'Cancelar' }).click();
@@ -161,7 +193,7 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator('.erb-stat__value').first()).toHaveText('22');
   });
 
-  test('cadastra uma ERB, persiste após recarregar e exibe os detalhes', async ({ page }) => {
+  test('cadastra uma ERB com Site ID e End ID, persiste após recarregar e exibe os detalhes', async ({ page }) => {
     await page.getByRole('button', { name: 'Nova ERB' }).click();
     await expect(page.locator(FORM)).toBeVisible();
 
@@ -175,13 +207,14 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator(FORM)).toHaveCount(0);
 
     const toast = page.locator('.erb-toast', { hasText: 'ERB cadastrada' });
-    await expect(toast).toContainText('ERB-0023');
-    await expect(toast).toContainText('ERB Nova Faria Lima');
+    await expect(toast).toContainText('Site ID SPO-0023');
+    await expect(toast).toContainText('End ID END-0023');
     await expect(page.locator('.erb-stat__value')).toHaveText(['23', '14', '3', '2']);
 
     const firstRow = page.locator('.erb-table tbody tr').first();
+    await expect(firstRow).toContainText('SPO-0023');
+    await expect(firstRow).toContainText('END-0023');
     await expect(firstRow).toContainText('ERB-0023');
-    await expect(firstRow).toContainText('ERB Nova Faria Lima');
     await expect(firstRow).toContainText('Vivo');
     await expect(firstRow).toContainText('5G NR');
     await expect(firstRow).toContainText('São Paulo/SP');
@@ -190,12 +223,18 @@ test.describe('CRUD de ERBs', () => {
     // Persistência no armazenamento do backend de demonstração.
     await page.reload();
     await expect(page.locator('.erb-stat__value').first()).toHaveText('23');
-    await expect(page.locator('.erb-table tbody tr').first()).toContainText('ERB-0023');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('SPO-0023');
+    await expect(page.locator('.erb-table tbody tr').first()).toContainText('END-0023');
 
     // Detalhes
-    await page.locator('.erb-name-link', { hasText: 'ERB Nova Faria Lima' }).click();
+    await page.locator('.erb-name-link', { hasText: 'SPO-0023' }).click();
     await expect(page.locator(DETAILS)).toBeVisible();
-    await expect(page.locator('.erb-details__title')).toHaveText('ERB Nova Faria Lima');
+    await expect(page.locator('.erb-details__title')).toHaveText('SPO-0023');
+    await expect(page.locator('.erb-details__subtitle')).toContainText('End ID END-0023');
+    await expect(page.locator(DETAILS)).toContainText('Site ID');
+    await expect(page.locator(DETAILS)).toContainText('End ID');
+    await expect(page.locator(DETAILS)).toContainText('Código interno');
+    await expect(page.locator(DETAILS)).toContainText('ERB-0023');
     await expect(page.locator(DETAILS)).toContainText('Avenida Brigadeiro Faria Lima, 3477 — São Paulo/SP');
     await expect(page.locator(DETAILS)).toContainText('04538-133');
     await expect(page.locator(DETAILS)).toContainText('-23,587600°');
@@ -208,48 +247,57 @@ test.describe('CRUD de ERBs', () => {
     await expect(page.locator(DETAILS)).toHaveCount(0);
   });
 
-  test('edita uma ERB pelos detalhes e atualiza lista e resumo', async ({ page }) => {
+  test('edita Site ID, End ID e status pelos detalhes e atualiza lista e resumo', async ({ page }) => {
     const row = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });
+    await expect(row).toContainText('CPS-0003');
     await row.locator('.erb-name-link').click();
     await expect(page.locator(DETAILS)).toBeVisible();
+    await expect(page.locator('.erb-details__title')).toHaveText('CPS-0003');
     await page.locator(DETAILS).getByRole('button', { name: 'Editar ERB' }).click();
 
     await expect(page.locator(FORM)).toBeVisible();
     await expect(page.locator(FORM)).toContainText('Editar ERB-0003');
-    await expect(page.locator('#erb-nome')).toHaveValue('ERB Campinas Shopping');
+    await expect(page.locator('#erb-siteId')).toHaveValue('CPS-0003');
+    await expect(page.locator('#erb-endId')).toHaveValue('END-0003');
     await expect(page.locator('#erb-cep')).toHaveValue('13013-161');
 
-    await page.locator('#erb-nome').fill('ERB Campinas Centro');
+    await page.locator('#erb-siteId').fill('CPS-0103');
+    await page.locator('#erb-endId').fill('END-0103');
     await choose(page, 'erb-status', 'Ativa');
     await page.locator('#erb-observacoes').fill('Manutenção concluída.');
     await page.locator(FORM).getByRole('button', { name: 'Salvar alterações' }).click();
 
     await expect(page.locator(FORM)).toHaveCount(0);
-    await expect(page.locator('.erb-toast', { hasText: 'ERB atualizada' })).toContainText('ERB-0003');
+    const toast = page.locator('.erb-toast', { hasText: 'ERB atualizada' });
+    await expect(toast).toContainText('Site ID CPS-0103');
+    await expect(toast).toContainText('End ID END-0103');
     await expect(page.locator('.erb-stat__value')).toHaveText(['22', '15', '2', '2']);
 
     const updatedRow = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });
-    await expect(updatedRow).toContainText('ERB Campinas Centro');
+    await expect(updatedRow).toContainText('CPS-0103');
+    await expect(updatedRow).toContainText('END-0103');
     await expect(updatedRow).toContainText('Ativa');
     await expect(updatedRow).not.toContainText('Em manutenção');
 
     await updatedRow.locator('.erb-row-action').first().click();
-    await expect(page.locator(DETAILS)).toContainText('ERB Campinas Centro');
+    await expect(page.locator('.erb-details__title')).toHaveText('CPS-0103');
+    await expect(page.locator(DETAILS)).toContainText('End ID END-0103');
     await expect(page.locator(DETAILS)).toContainText('Manutenção concluída.');
     await page.locator(DETAILS).getByRole('button', { name: 'Fechar detalhes' }).click();
 
     await page.reload();
-    await expect(page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' })).toContainText(
-      'ERB Campinas Centro'
-    );
+    const persistedRow = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });
+    await expect(persistedRow).toContainText('CPS-0103');
+    await expect(persistedRow).toContainText('END-0103');
   });
 
   test('exclui uma ERB somente após confirmação', async ({ page }) => {
     const row = page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' });
     await row.locator('.erb-row-action--danger').click();
     await expect(page.locator(DELETE)).toBeVisible();
+    await expect(page.locator(DELETE)).toContainText('Site ID CPS-0003');
+    await expect(page.locator(DELETE)).toContainText('End ID END-0003');
     await expect(page.locator(DELETE)).toContainText('ERB-0003');
-    await expect(page.locator(DELETE)).toContainText('ERB Campinas Shopping');
 
     // Cancelar preserva o registro.
     await page.locator(DELETE).getByRole('button', { name: 'Cancelar' }).click();
@@ -259,7 +307,9 @@ test.describe('CRUD de ERBs', () => {
     await row.locator('.erb-row-action--danger').click();
     await page.locator(`${DELETE} .cds--btn--danger`).click();
     await expect(page.locator(DELETE)).toHaveCount(0);
-    await expect(page.locator('.erb-toast', { hasText: 'ERB excluída' })).toContainText('ERB-0003');
+    const toast = page.locator('.erb-toast', { hasText: 'ERB excluída' });
+    await expect(toast).toContainText('Site ID CPS-0003');
+    await expect(toast).toContainText('End ID END-0003');
     await expect(page.locator('.erb-stat__value')).toHaveText(['21', '14', '2', '2']);
     await expect(page.locator('.erb-table tbody tr', { hasText: 'ERB-0003' })).toHaveCount(0);
 
@@ -290,9 +340,11 @@ test.describe('CRUD de ERBs', () => {
 
     await page.locator(FORM).getByRole('button', { name: 'Cadastrar ERB' }).click();
     await expect(page.locator(FORM)).toHaveCount(0);
-    await expect(page.locator('.erb-table tbody tr').first()).toContainText('ERB-0023');
+    const firstRow = page.locator('.erb-table tbody tr').first();
+    await expect(firstRow).toContainText('SPO-0023');
+    await expect(firstRow).toContainText('END-0023');
 
-    await page.locator('.erb-table tbody tr').first().locator('.erb-name-link').click();
+    await firstRow.locator('.erb-name-link').click();
     await expect(page.locator(DETAILS)).toContainText('Data de ativação');
     await expect(page.locator(DETAILS)).toContainText('Não informada');
     await expect(page.locator(DETAILS)).toContainText('Nenhuma observação registrada.');

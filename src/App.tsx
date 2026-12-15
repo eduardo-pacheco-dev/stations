@@ -8,6 +8,8 @@ import {
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
 import { AppHeader } from './components/AppHeader';
+import type { AppPage } from './components/AppHeader';
+import { ConfigPage } from './components/ConfigPage';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { ErbDetailsModal } from './components/ErbDetailsModal';
 import { ErbEmptyState } from './components/ErbEmptyState';
@@ -29,9 +31,11 @@ import {
   sortErbs,
   summarizeErbs,
 } from './lib/erb';
+import { sanitizeFiltersWithConfig } from './lib/options';
 import { api, isMockMode } from './services/api';
 import { getErrorMessage } from './services/errors';
 import type {
+  ErbConfig,
   ErbFilters,
   ErbRecord,
   ErbSortKey,
@@ -44,8 +48,16 @@ type FormModalState =
   | { mode: 'create'; record: null }
   | { mode: 'edit'; record: ErbRecord };
 
+function pageFromHash(): AppPage {
+  return window.location.hash.replace(/^#\/?/, '') === 'configuracoes'
+    ? 'configuracoes'
+    : 'estacoes';
+}
+
 export default function App() {
+  const [activePage, setActivePage] = useState<AppPage>(() => pageFromHash());
   const [erbs, setErbs] = useState<ErbRecord[]>([]);
+  const [config, setConfig] = useState<ErbConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -64,12 +76,17 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastIdRef = useRef(0);
 
-  const loadErbs = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const records = await api.listarErbs();
+      const [records, loadedConfig] = await Promise.all([
+        api.listarErbs(),
+        api.obterConfiguracoes(),
+      ]);
       setErbs(records);
+      setConfig(loadedConfig);
+      setFilters((previous) => sanitizeFiltersWithConfig(previous, loadedConfig));
       setLastSyncedAt(new Date().toISOString());
     } catch (error) {
       setLoadError(getErrorMessage(error));
@@ -79,8 +96,33 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void loadErbs();
-  }, [loadErbs]);
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setActivePage(pageFromHash());
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  const navigate = useCallback((nextPage: AppPage) => {
+    const nextHash = `#${nextPage}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+    setActivePage(nextPage);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const handleConfigChange = useCallback((updated: ErbConfig) => {
+    setConfig(updated);
+    setFilters((previous) => sanitizeFiltersWithConfig(previous, updated));
+    setPage(1);
+    setLastSyncedAt(new Date().toISOString());
+  }, []);
 
   const addToast = useCallback((kind: ToastKind, title: string, subtitle?: string) => {
     toastIdRef.current += 1;
@@ -132,7 +174,7 @@ export default function App() {
       addToast(
         'success',
         'ERB cadastrada',
-        `${saved.id} · ${saved.nome} foi adicionada com sucesso.`
+        `Site ID ${saved.siteId} · End ID ${saved.endId} — adicionada com sucesso.`
       );
     } else {
       setErbs((previous) =>
@@ -141,7 +183,7 @@ export default function App() {
       addToast(
         'success',
         'ERB atualizada',
-        `${saved.id} · ${saved.nome} foi atualizada com sucesso.`
+        `Site ID ${saved.siteId} · End ID ${saved.endId} — atualizada com sucesso.`
       );
     }
     setFormModal(null);
@@ -154,7 +196,7 @@ export default function App() {
     addToast(
       'success',
       'ERB excluída',
-      `${record.id} · ${record.nome} foi removida da base.`
+      `Site ID ${record.siteId} · End ID ${record.endId} — removida da base.`
     );
     setLastSyncedAt(new Date().toISOString());
   };
@@ -194,10 +236,30 @@ export default function App() {
 
   return (
     <div className="erb-app" id="topo">
-      <AppHeader loading={loading} onRefresh={() => void loadErbs()} />
+      <AppHeader
+        currentPage={activePage}
+        loading={loading}
+        onNavigate={navigate}
+        onRefresh={() => void loadData()}
+      />
 
       <main id="main-content" className="erb-main" tabIndex={-1}>
         <div className="erb-page">
+          {activePage === 'configuracoes' ? (
+            <ConfigPage
+              config={config}
+              erbs={erbs}
+              loading={loading}
+              loadError={loadError}
+              lastSyncedAt={lastSyncedAt}
+              isMockMode={isMockMode}
+              onRetry={() => void loadData()}
+              onConfigChange={handleConfigChange}
+              notify={addToast}
+              onNavigateStations={() => navigate('estacoes')}
+            />
+          ) : (
+            <>
           <header className="erb-page__header">
             <Breadcrumb aria-label="Trilha de navegação" noTrailingSlash>
               <BreadcrumbItem href="#topo" onClick={(event) => event.preventDefault()}>
@@ -218,12 +280,18 @@ export default function App() {
                   kind="tertiary"
                   size="lg"
                   renderIcon={Renew}
-                  onClick={() => void loadErbs()}
+                  onClick={() => void loadData()}
                   disabled={loading}
                 >
                   Atualizar
                 </Button>
-                <Button kind="primary" size="lg" renderIcon={Add} onClick={handleOpenCreate}>
+                <Button
+                  kind="primary"
+                  size="lg"
+                  renderIcon={Add}
+                  onClick={handleOpenCreate}
+                  disabled={!config || loading}
+                >
                   Nova ERB
                 </Button>
               </div>
@@ -244,9 +312,10 @@ export default function App() {
               </div>
             </div>
 
-            {!showInitialSkeleton && !showInitialError && erbs.length > 0 && (
+            {config && !showInitialSkeleton && !showInitialError && erbs.length > 0 && (
               <ErbToolbar
                 filters={filters}
+                config={config}
                 onChange={handleFiltersChange}
                 onClear={handleClearFilters}
                 resultCount={sortedErbs.length}
@@ -281,7 +350,7 @@ export default function App() {
                 <Button
                   kind="tertiary"
                   renderIcon={Renew}
-                  onClick={() => void loadErbs()}
+                  onClick={() => void loadData()}
                 >
                   Tentar novamente
                 </Button>
@@ -361,14 +430,17 @@ export default function App() {
                 : 'Aguardando sincronização.'}
             </span>
           </footer>
+            </>
+          )}
         </div>
       </main>
 
-      {formModal && (
+      {formModal && config && (
         <ErbFormModal
           key={formModal.mode === 'edit' ? formModal.record.id : 'nova-erb'}
           mode={formModal.mode}
           record={formModal.record}
+          config={config}
           onClose={() => setFormModal(null)}
           onSaved={handleSaved}
         />

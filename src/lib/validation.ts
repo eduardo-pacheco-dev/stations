@@ -1,11 +1,7 @@
-import {
-  ERB_OPERADORAS,
-  ERB_STATUS,
-  ERB_TECNOLOGIAS,
-  ERB_TIPOS_ESTRUTURA,
-  ERB_UFS,
-} from '../constants';
+import { ERB_TIPOS_ESTRUTURA, ERB_UFS } from '../constants';
+import { parseCoordinateInput } from './coordinates';
 import type {
+  ErbConfig,
   ErbFormErrors,
   ErbFormValues,
   ErbInput,
@@ -76,9 +72,10 @@ function roundTo(value: number, decimals: number): number {
 
 /**
  * Valida e normaliza os valores do formulário.
- * As regras espelham a validação do backend (apps-script/Code.gs).
+ * As regras espelham a validação do backend (apps-script/Code.gs); operadoras,
+ * tecnologias e status são validados contra as listas configuradas.
  */
-export function validateErbForm(values: ErbFormValues): ValidationResult {
+export function validateErbForm(values: ErbFormValues, config: ErbConfig): ValidationResult {
   const errors: ErbFormErrors = {};
 
   const text = (field: keyof ErbFormValues) => {
@@ -94,31 +91,38 @@ export function validateErbForm(values: ErbFormValues): ValidationResult {
     return normalized;
   };
 
-  const nome = text('nome');
-  if (!nome) {
-    errors.nome = 'Nome é obrigatório.';
-  } else if (nome.length > 100) {
-    errors.nome = 'Nome deve ter no máximo 100 caracteres.';
+  const siteId = text('siteId');
+  if (!siteId) {
+    errors.siteId = 'Site ID é obrigatório.';
+  } else if (siteId.length > 100) {
+    errors.siteId = 'Site ID deve ter no máximo 100 caracteres.';
+  }
+
+  const endId = text('endId');
+  if (!endId) {
+    errors.endId = 'End ID é obrigatório.';
+  } else if (endId.length > 100) {
+    errors.endId = 'End ID deve ter no máximo 100 caracteres.';
   }
 
   const operadora = text('operadora');
   if (!operadora) {
     errors.operadora = 'Operadora é obrigatória.';
-  } else if (!isOneOf(ERB_OPERADORAS, operadora)) {
+  } else if (!isOneOf(config.operadora, operadora)) {
     errors.operadora = 'Selecione uma opção válida para operadora.';
   }
 
   const tecnologia = text('tecnologia');
   if (!tecnologia) {
     errors.tecnologia = 'Tecnologia é obrigatória.';
-  } else if (!isOneOf(ERB_TECNOLOGIAS, tecnologia)) {
+  } else if (!isOneOf(config.tecnologia, tecnologia)) {
     errors.tecnologia = 'Selecione uma opção válida para tecnologia.';
   }
 
   const status = text('status');
   if (!status) {
     errors.status = 'Status é obrigatório.';
-  } else if (!isOneOf(ERB_STATUS, status)) {
+  } else if (!isOneOf(config.status, status)) {
     errors.status = 'Selecione uma opção válida para status.';
   }
 
@@ -171,11 +175,9 @@ export function validateErbForm(values: ErbFormValues): ValidationResult {
   if (latitudeRaw.trim() === '') {
     errors.latitude = 'Latitude é obrigatória.';
   } else {
-    const parsed = parseDecimalInput(latitudeRaw);
+    const parsed = parseCoordinateInput(latitudeRaw, 'lat');
     if (parsed === null) {
-      errors.latitude = 'Informe uma latitude válida.';
-    } else if (parsed < -90 || parsed > 90) {
-      errors.latitude = 'A latitude deve estar entre -90 e 90.';
+      errors.latitude = 'Informe uma latitude válida em decimal ou graus (entre -90 e 90).';
     } else {
       latitude = roundTo(parsed, 6);
     }
@@ -186,11 +188,9 @@ export function validateErbForm(values: ErbFormValues): ValidationResult {
   if (longitudeRaw.trim() === '') {
     errors.longitude = 'Longitude é obrigatória.';
   } else {
-    const parsed = parseDecimalInput(longitudeRaw);
+    const parsed = parseCoordinateInput(longitudeRaw, 'lng');
     if (parsed === null) {
-      errors.longitude = 'Informe uma longitude válida.';
-    } else if (parsed < -180 || parsed > 180) {
-      errors.longitude = 'A longitude deve estar entre -180 e 180.';
+      errors.longitude = 'Informe uma longitude válida em decimal ou graus (entre -180 e 180).';
     } else {
       longitude = roundTo(parsed, 6);
     }
@@ -231,7 +231,8 @@ export function validateErbForm(values: ErbFormValues): ValidationResult {
   return {
     errors: {},
     data: {
-      nome,
+      siteId,
+      endId,
       operadora,
       tecnologia,
       status,
@@ -254,7 +255,8 @@ export function validateErbForm(values: ErbFormValues): ValidationResult {
 /** Converte um registro persistido nos valores textuais do formulário. */
 export function recordToFormValues(record: ErbRecord): ErbFormValues {
   return {
-    nome: record.nome,
+    siteId: record.siteId,
+    endId: record.endId,
     operadora: record.operadora,
     tecnologia: record.tecnologia,
     status: record.status,
@@ -276,7 +278,8 @@ export function recordToFormValues(record: ErbRecord): ErbFormValues {
 /** Cria valores iniciais independentes (sem compartilhar referência). */
 export function createEmptyFormValues(): ErbFormValues {
   return {
-    nome: '',
+    siteId: '',
+    endId: '',
     operadora: '',
     tecnologia: '',
     status: '',

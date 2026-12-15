@@ -25,6 +25,31 @@ var ERB_LOCK_TIMEOUT_MS_ = 20000;
 
 var ERB_HEADERS_ = [
   'id',
+  'siteId',
+  'endId',
+  'operadora',
+  'tecnologia',
+  'status',
+  'logradouro',
+  'numero',
+  'cidade',
+  'uf',
+  'cep',
+  'latitude',
+  'longitude',
+  'tipoEstrutura',
+  'altura',
+  'bandas',
+  'dataAtivacao',
+  'observacoes',
+  'criadoEm',
+  'atualizadoEm'
+];
+
+// Estrutura da versão anterior (campo "nome" em vez de "siteId" e sem "endId").
+// Abas existentes com esse cabeçalho são migradas automaticamente.
+var ERB_LEGACY_HEADERS_ = [
+  'id',
   'nome',
   'operadora',
   'tecnologia',
@@ -45,10 +70,14 @@ var ERB_HEADERS_ = [
   'atualizadoEm'
 ];
 
-var ERB_OPTIONS_ = {
-  operadora: ['Vivo', 'Claro', 'TIM', 'Oi', 'Algar Telecom', 'Outra'],
-  tecnologia: ['5G NR', '4G LTE', '3G UMTS', '2G GSM', 'NB-IoT'],
-  status: ['Ativa', 'Em manutenção', 'Inativa', 'Planejada'],
+// Colunas (1-based) que armazenam texto e por isso recebem formato "@".
+// latitude (12), longitude (13) e altura (15) permanecem numéricas.
+var ERB_TEXT_COLUMNS_ = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 16, 17, 18, 19, 20];
+
+var ERB_COLUMN_WIDTHS_ = [100, 180, 150, 130, 110, 130, 230, 80, 160, 50, 100, 100, 100, 130, 80, 190, 120, 300, 190, 190];
+
+// Listas fixas (não editáveis pela página de configuração).
+var ERB_FIXED_OPTIONS_ = {
   tipoEstrutura: ['Torre', 'Rooftop', 'Monopolo', 'Poste', 'Small Cell', 'Outra'],
   uf: [
     'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS',
@@ -56,6 +85,49 @@ var ERB_OPTIONS_ = {
     'SP', 'SE', 'TO'
   ]
 };
+
+// Listas configuráveis: valores iniciais gravados na aba "Configuracoes"
+// quando ela é criada. Depois disso, são gerenciadas pela API de opções.
+var ERB_DEFAULT_OPTIONS_ = {
+  operadora: ['Vivo', 'Claro', 'TIM', 'Oi', 'Algar Telecom', 'Outra'],
+  tecnologia: ['5G NR', '4G LTE', '3G UMTS', '2G GSM', 'NB-IoT'],
+  status: ['Ativa', 'Em manutenção', 'Inativa', 'Planejada']
+};
+
+var ERB_CONFIG_TYPES_ = ['operadora', 'tecnologia', 'status'];
+var ERB_CONFIG_LABELS_ = {
+  operadora: 'Operadora',
+  tecnologia: 'Tecnologia',
+  status: 'Status'
+};
+var ERB_CONFIG_COLUMNS_ = { operadora: 4, tecnologia: 5, status: 6 };
+var ERB_CONFIG_SHEET_NAME_ = 'Configuracoes';
+var ERB_CONFIG_HEADERS_ = ['tipo', 'valor', 'criadoEm'];
+var ERB_CONFIG_WIDTHS_ = [150, 280, 200];
+var ERB_OPTION_MAX_LENGTH_ = 60;
+
+var ERB_STATUS_COLORS_ = {
+  'Ativa': { background: '#defbe6', font: '#0e6027' },
+  'Em manutenção': { background: '#fcf4d6', font: '#684e00' },
+  'Inativa': { background: '#e0e0e0', font: '#393939' },
+  'Planejada': { background: '#e8daff', font: '#491d8b' }
+};
+var ERB_STATUS_FALLBACK_COLORS_ = [
+  { background: '#d0e2ff', font: '#0043ce' },
+  { background: '#d9fbfb', font: '#005d5d' },
+  { background: '#ffd6e8', font: '#740937' },
+  { background: '#f6f2ff', font: '#491d8b' },
+  { background: '#fff1f1', font: '#a2191f' },
+  { background: '#e5f6ff', font: '#003a6d' }
+];
+
+var ERB_LIST_VALIDATIONS_ = [
+  { column: 4, configType: 'operadora' },
+  { column: 5, configType: 'tecnologia' },
+  { column: 6, configType: 'status' },
+  { column: 10, options: ERB_FIXED_OPTIONS_.uf },
+  { column: 14, options: ERB_FIXED_OPTIONS_.tipoEstrutura }
+];
 
 /* ========================================================================== */
 /* Entrada do web app                                                         */
@@ -115,11 +187,13 @@ function criarErb(dados) {
   return runSafely_(function () {
     return withLock_(function () {
       var sheet = getDatabaseSheet_();
-      var normalized = validateErbInput_(dados);
+      var options = readConfigOptions_(getConfigSheet_());
+      var normalized = validateErbInput_(dados, options);
       var now = new Date().toISOString();
       var record = {
         id: nextErbId_(sheet),
-        nome: normalized.nome,
+        siteId: normalized.siteId,
+        endId: normalized.endId,
         operadora: normalized.operadora,
         tecnologia: normalized.tecnologia,
         status: normalized.status,
@@ -162,12 +236,14 @@ function atualizarErb(id, dados) {
         throw new AppError_('NOT_FOUND', 'ERB não encontrada. Ela pode ter sido excluída por outro usuário.');
       }
 
-      var normalized = validateErbInput_(dados);
+      var options = readConfigOptions_(getConfigSheet_());
+      var normalized = validateErbInput_(dados, options);
       var existing = rowToRecord_(sheet.getRange(rowIndex, 1, 1, ERB_HEADERS_.length).getValues()[0]);
       var now = new Date().toISOString();
       var record = {
         id: erbId,
-        nome: normalized.nome,
+        siteId: normalized.siteId,
+        endId: normalized.endId,
         operadora: normalized.operadora,
         tecnologia: normalized.tecnologia,
         status: normalized.status,
@@ -208,6 +284,88 @@ function excluirErb(id) {
       }
       sheet.deleteRow(rowIndex);
       return { id: erbId };
+    });
+  });
+}
+
+/**
+ * Retorna as listas configuráveis (operadoras, tecnologias e status).
+ * @returns {{ok: boolean, data?: {operadora: string[], tecnologia: string[], status: string[]}}}
+ */
+function obterConfiguracoes() {
+  return runSafely_(function () {
+    return withLock_(function () {
+      return readConfigOptions_(getConfigSheet_());
+    });
+  });
+}
+
+/**
+ * Adiciona uma opção a uma das listas configuráveis.
+ * @param {string} tipo "operadora", "tecnologia" ou "status".
+ * @param {string} valor Nome da nova opção.
+ */
+function adicionarOpcao(tipo, valor) {
+  return runSafely_(function () {
+    return withLock_(function () {
+      var configType = requireConfigType_(tipo);
+      var option = normalizeOptionValue_(valor);
+      var sheet = getConfigSheet_();
+      var options = readConfigOptions_(sheet);
+      ensureOptionNotDuplicate_(options[configType], option, configType);
+
+      appendConfigRows_(sheet, [[configType, toSheetText_(option), new Date().toISOString()]]);
+      var updated = readConfigOptions_(sheet);
+      refreshErbSheetForConfig_(configType, updated);
+      return updated;
+    });
+  });
+}
+
+/**
+ * Remove uma opção de uma das listas configuráveis. Não permite remover a
+ * última opção da lista nem uma opção utilizada por alguma ERB.
+ * @param {string} tipo "operadora", "tecnologia" ou "status".
+ * @param {string} valor Nome da opção.
+ */
+function removerOpcao(tipo, valor) {
+  return runSafely_(function () {
+    return withLock_(function () {
+      var configType = requireConfigType_(tipo);
+      var option = normalizeOptionValue_(valor);
+      var sheet = getConfigSheet_();
+      var options = readConfigOptions_(sheet);
+
+      if (options[configType].length <= 1) {
+        throw new AppError_(
+          'LAST_OPTION',
+          'Mantenha pelo menos uma opção cadastrada em ' + ERB_CONFIG_LABELS_[configType] + '.'
+        );
+      }
+
+      var rowIndex = findConfigRowIndex_(sheet, configType, option);
+      if (rowIndex === -1) {
+        throw new AppError_(
+          'NOT_FOUND',
+          'A opção "' + option + '" não foi encontrada em ' + ERB_CONFIG_LABELS_[configType] + '.'
+        );
+      }
+
+      var storedValue = fromSheetText_(sheet.getRange(rowIndex, 2).getValues()[0][0]);
+      var usageCount = countErbsUsingOption_(configType, storedValue);
+      if (usageCount > 0) {
+        throw new AppError_(
+          'OPTION_IN_USE',
+          'Não é possível remover "' + storedValue + '": ' +
+            usageCount + (usageCount === 1 ? ' ERB utiliza' : ' ERBs utilizam') + ' esta opção.',
+          { valor: 'Em uso por ' + usageCount + (usageCount === 1 ? ' ERB.' : ' ERBs.') }
+        );
+      }
+
+      sheet.deleteRow(rowIndex);
+      var updated = readConfigOptions_(sheet);
+      refreshErbSheetForConfig_(configType, updated);
+      return updated;
     });
   });
 }
@@ -341,52 +499,95 @@ function getDatabaseSheet_() {
     return sheet;
   }
 
-  if (!headersMatch_(currentHeaders)) {
+  if (headersMatch_(currentHeaders)) {
+    return sheet;
+  }
+
+  if (headersMatchLegacy_(currentHeaders)) {
+    migrateLegacySheet_(sheet);
+    return sheet;
+  }
+
+  if (lastRow <= 1) {
+    // Aba vazia (ou apenas com cabeçalho desconhecido): pode ser reinicializada.
+    initializeSheet_(sheet);
+    return sheet;
+  }
+
+  throw new AppError_(
+    'CONFIG_ERROR',
+    'A aba "' + ERB_SHEET_NAME_ + '" da planilha possui colunas diferentes do esperado. ' +
+      'Restaure o cabeçalho original ou defina outra planilha na propriedade SPREADSHEET_ID.'
+  );
+}
+
+/* ========================================================================== */
+/* Planilha de configurações (operadoras, tecnologias e status)               */
+/* ========================================================================== */
+
+function getConfigSheet_() {
+  var spreadsheet = getSpreadsheet_();
+  var sheet = spreadsheet.getSheetByName(ERB_CONFIG_SHEET_NAME_);
+
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(ERB_CONFIG_SHEET_NAME_);
+    initializeConfigSheet_(sheet);
+    return sheet;
+  }
+
+  var lastRow = sheet.getLastRow();
+  var lastColumn = sheet.getLastColumn();
+  var currentHeaders = lastColumn > 0
+    ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function (value) { return String(value || '').trim(); })
+    : [];
+  var hasAnyHeader = currentHeaders.some(function (value) { return value !== ''; });
+
+  if (!hasAnyHeader && lastRow === 0) {
+    initializeConfigSheet_(sheet);
+    return sheet;
+  }
+
+  if (!headersMatchList_(currentHeaders, ERB_CONFIG_HEADERS_)) {
     if (lastRow <= 1) {
-      // Aba vazia (ou apenas com cabeçalho antigo): pode ser reinicializada com segurança.
-      initializeSheet_(sheet);
+      initializeConfigSheet_(sheet);
       return sheet;
     }
     throw new AppError_(
       'CONFIG_ERROR',
-      'A aba "' + ERB_SHEET_NAME_ + '" da planilha possui colunas diferentes do esperado. ' +
-        'Restaure o cabeçalho original ou defina outra planilha na propriedade SPREADSHEET_ID.'
+      'A aba "' + ERB_CONFIG_SHEET_NAME_ + '" da planilha possui colunas diferentes do esperado.'
     );
+  }
+
+  // Auto-recuperação: se uma das listas ficou vazia (edição manual na planilha),
+  // repõe os valores padrão apenas daquela lista.
+  var options = readConfigOptions_(sheet);
+  var missingRows = [];
+  var now = new Date().toISOString();
+  for (var i = 0; i < ERB_CONFIG_TYPES_.length; i++) {
+    var type = ERB_CONFIG_TYPES_[i];
+    if (options[type].length === 0) {
+      var defaults = ERB_DEFAULT_OPTIONS_[type];
+      for (var j = 0; j < defaults.length; j++) {
+        missingRows.push([type, toSheetText_(defaults[j]), now]);
+      }
+    }
+  }
+  if (missingRows.length > 0) {
+    appendConfigRows_(sheet, missingRows);
   }
 
   return sheet;
 }
 
-function headersMatch_(currentHeaders) {
-  if (currentHeaders.length < ERB_HEADERS_.length) {
-    return false;
-  }
-  for (var i = 0; i < ERB_HEADERS_.length; i++) {
-    if (currentHeaders[i] !== ERB_HEADERS_[i]) {
-      return false;
-    }
-  }
-  // Colunas extras não são permitidas: evitariam a leitura correta da linha.
-  for (var j = ERB_HEADERS_.length; j < currentHeaders.length; j++) {
-    if (currentHeaders[j] !== '') {
-      return false;
-    }
-  }
-  return true;
-}
-
-function initializeSheet_(sheet) {
-  var width = ERB_HEADERS_.length;
+function initializeConfigSheet_(sheet) {
   var maxRows = Math.max(sheet.getMaxRows(), 2);
 
-  // Limpa eventual cabeçalho antigo antes de reescrever a estrutura.
   if (sheet.getLastColumn() > 0) {
     sheet.getRange(1, 1, 1, sheet.getLastColumn()).clearContent();
   }
 
-  var headerRange = sheet.getRange(1, 1, 1, width);
-  headerRange
-    .setValues([ERB_HEADERS_])
+  sheet.getRange(1, 1, 1, ERB_CONFIG_HEADERS_.length)
+    .setValues([ERB_CONFIG_HEADERS_])
     .setBackground('#161616')
     .setFontColor('#ffffff')
     .setFontWeight('bold')
@@ -396,37 +597,296 @@ function initializeSheet_(sheet) {
   sheet.setRowHeight(1, 36);
   sheet.setFrozenRows(1);
 
+  for (var w = 0; w < ERB_CONFIG_WIDTHS_.length; w++) {
+    sheet.setColumnWidth(w + 1, ERB_CONFIG_WIDTHS_[w]);
+  }
+  for (var col = 1; col <= ERB_CONFIG_HEADERS_.length; col++) {
+    sheet.getRange(2, col, maxRows - 1, 1).setNumberFormat('@');
+  }
+
+  var now = new Date().toISOString();
+  var rows = [];
+  for (var i = 0; i < ERB_CONFIG_TYPES_.length; i++) {
+    var type = ERB_CONFIG_TYPES_[i];
+    var defaults = ERB_DEFAULT_OPTIONS_[type];
+    for (var j = 0; j < defaults.length; j++) {
+      rows.push([type, toSheetText_(defaults[j]), now]);
+    }
+  }
+  appendConfigRows_(sheet, rows);
+}
+
+function appendConfigRows_(sheet, rows) {
+  if (rows.length === 0) {
+    return;
+  }
+  var startRow = Math.max(sheet.getLastRow() + 1, 2);
+  ensureConfigRowCapacity_(sheet, startRow + rows.length - 1);
+  sheet.getRange(startRow, 1, rows.length, ERB_CONFIG_HEADERS_.length).setValues(rows);
+}
+
+function ensureConfigRowCapacity_(sheet, requiredRow) {
+  var maxRows = sheet.getMaxRows();
+  if (requiredRow <= maxRows) {
+    return;
+  }
+  var extraRows = Math.max(requiredRow - maxRows, 50);
+  sheet.insertRowsAfter(maxRows, extraRows);
+  for (var col = 1; col <= ERB_CONFIG_HEADERS_.length; col++) {
+    sheet.getRange(maxRows + 1, col, extraRows, 1).setNumberFormat('@');
+  }
+}
+
+function readConfigOptions_(sheet) {
+  var result = { operadora: [], tecnologia: [], status: [] };
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return result;
+  }
+  var rows = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var type = toText_(rows[i][0]).trim();
+    if (!result[type]) {
+      continue;
+    }
+    var value = fromSheetText_(rows[i][1]).replace(/\s+/g, ' ').trim();
+    if (value !== '') {
+      result[type].push(value);
+    }
+  }
+  return result;
+}
+
+function requireConfigType_(tipo) {
+  var type = toText_(tipo).trim();
+  if (ERB_CONFIG_TYPES_.indexOf(type) === -1) {
+    throw new AppError_('VALIDATION_ERROR', 'Tipo de configuração inválido.', {
+      tipo: 'Tipo de configuração inválido.'
+    });
+  }
+  return type;
+}
+
+function normalizeOptionValue_(valor) {
+  var value = toText_(valor).replace(/\s+/g, ' ').trim();
+  if (value === '') {
+    throw new AppError_('VALIDATION_ERROR', 'Informe um nome para a opção.', {
+      valor: 'Informe um nome para a opção.'
+    });
+  }
+  if (value.length > ERB_OPTION_MAX_LENGTH_) {
+    throw new AppError_(
+      'VALIDATION_ERROR',
+      'Use no máximo ' + ERB_OPTION_MAX_LENGTH_ + ' caracteres.',
+      { valor: 'Use no máximo ' + ERB_OPTION_MAX_LENGTH_ + ' caracteres.' }
+    );
+  }
+  if (value.indexOf(',') !== -1) {
+    throw new AppError_('VALIDATION_ERROR', 'Não utilize vírgulas no nome da opção.', {
+      valor: 'Não utilize vírgulas.'
+    });
+  }
+  return value;
+}
+
+function normalizeOptionKey_(value) {
+  return toText_(value)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function ensureOptionNotDuplicate_(options, option, configType) {
+  var key = normalizeOptionKey_(option);
+  for (var i = 0; i < options.length; i++) {
+    if (normalizeOptionKey_(options[i]) === key) {
+      throw new AppError_(
+        'DUPLICATE_OPTION',
+        'Já existe a opção "' + options[i] + '" em ' + ERB_CONFIG_LABELS_[configType] + '.',
+        { valor: 'Já existe uma opção com esse nome.' }
+      );
+    }
+  }
+}
+
+function findConfigRowIndex_(sheet, configType, option) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return -1;
+  }
+  var rows = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+  var key = normalizeOptionKey_(option);
+  for (var i = 0; i < rows.length; i++) {
+    if (toText_(rows[i][0]).trim() === configType && normalizeOptionKey_(fromSheetText_(rows[i][1])) === key) {
+      return i + 2;
+    }
+  }
+  return -1;
+}
+
+function countErbsUsingOption_(configType, value) {
+  var sheet = getDatabaseSheet_();
+  var records = readAllErbs_(sheet);
+  var count = 0;
+  for (var i = 0; i < records.length; i++) {
+    if (records[i][configType] === value) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Mantém as validações de lista (e as cores dos status) da aba ERBs alinhadas
+ * com as listas configuradas. Abas legadas são ignoradas aqui e recebem as
+ * validações novas durante a migração.
+ */
+function refreshErbSheetForConfig_(configType, options) {
+  var erbSheet = getSpreadsheet_().getSheetByName(ERB_SHEET_NAME_);
+  if (!erbSheet) {
+    return;
+  }
+  var lastColumn = erbSheet.getLastColumn();
+  var headers = lastColumn > 0
+    ? erbSheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function (value) { return String(value || '').trim(); })
+    : [];
+  if (!headersMatch_(headers)) {
+    return;
+  }
+
+  var maxRows = Math.max(erbSheet.getMaxRows(), 2);
+  var column = ERB_CONFIG_COLUMNS_[configType];
+  addListValidation_(erbSheet, column, options[configType], maxRows);
+  if (configType === 'status') {
+    applyStatusFormatting_(erbSheet, maxRows, options.status);
+  }
+}
+
+function headersMatch_(currentHeaders) {
+  return headersMatchList_(currentHeaders, ERB_HEADERS_);
+}
+
+function headersMatchLegacy_(currentHeaders) {
+  return headersMatchList_(currentHeaders, ERB_LEGACY_HEADERS_);
+}
+
+function headersMatchList_(currentHeaders, expectedHeaders) {
+  if (currentHeaders.length < expectedHeaders.length) {
+    return false;
+  }
+  for (var i = 0; i < expectedHeaders.length; i++) {
+    if (currentHeaders[i] !== expectedHeaders[i]) {
+      return false;
+    }
+  }
+  // Colunas extras não são permitidas: evitariam a leitura correta da linha.
+  for (var j = expectedHeaders.length; j < currentHeaders.length; j++) {
+    if (currentHeaders[j] !== '') {
+      return false;
+    }
+  }
+  return true;
+}
+
+function initializeSheet_(sheet) {
+  var maxRows = Math.max(sheet.getMaxRows(), 2);
+
+  // Limpa eventual cabeçalho antigo antes de reescrever a estrutura.
+  if (sheet.getLastColumn() > 0) {
+    sheet.getRange(1, 1, 1, sheet.getLastColumn()).clearContent();
+  }
+
+  formatHeader_(sheet);
+  sheet.setFrozenRows(1);
+  applyTextFormats_(sheet, 2, maxRows - 1);
+  applyColumnWidths_(sheet);
+  applyListValidations_(sheet, maxRows);
+  applyStatusFormatting_(sheet, maxRows);
+}
+
+/**
+ * Migra uma aba da versão anterior ("nome", sem "endId") preservando os dados:
+ * insere a coluna C (endId), renomeia "nome" para "siteId" e reaplica formatos.
+ */
+function migrateLegacySheet_(sheet) {
+  var maxRows = Math.max(sheet.getMaxRows(), 2);
+
+  sheet.insertColumnAfter(2); // cria a coluna C (endId); as demais são deslocadas
+  formatHeader_(sheet);
+  sheet.setFrozenRows(1);
+  applyTextFormats_(sheet, 2, maxRows - 1);
+  applyColumnWidths_(sheet);
+  applyListValidations_(sheet, maxRows);
+  applyStatusFormatting_(sheet, maxRows);
+}
+
+function formatHeader_(sheet) {
+  var width = ERB_HEADERS_.length;
+  sheet.getRange(1, 1, 1, width)
+    .setValues([ERB_HEADERS_])
+    .setBackground('#161616')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold')
+    .setFontFamily('IBM Plex Sans')
+    .setFontSize(10)
+    .setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 36);
+}
+
+function applyTextFormats_(sheet, startRow, numRows) {
+  if (numRows <= 0) {
+    return;
+  }
   // Colunas de texto são formatadas como texto puro: preserva CEPs, códigos e
   // datas ISO. Latitude, longitude e altura permanecem numéricas.
-  var textColumns = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 15, 16, 17, 18, 19];
-  for (var t = 0; t < textColumns.length; t++) {
-    sheet.getRange(2, textColumns[t], maxRows - 1, 1).setNumberFormat('@');
+  for (var t = 0; t < ERB_TEXT_COLUMNS_.length; t++) {
+    sheet.getRange(startRow, ERB_TEXT_COLUMNS_[t], numRows, 1).setNumberFormat('@');
   }
+}
 
-  var widths = [100, 220, 130, 110, 130, 230, 80, 160, 50, 100, 100, 100, 130, 80, 190, 120, 300, 190, 190];
-  for (var column = 0; column < widths.length; column++) {
-    sheet.setColumnWidth(column + 1, widths[column]);
+function applyColumnWidths_(sheet) {
+  for (var column = 0; column < ERB_COLUMN_WIDTHS_.length; column++) {
+    sheet.setColumnWidth(column + 1, ERB_COLUMN_WIDTHS_[column]);
   }
+}
 
-  addListValidation_(sheet, 3, ERB_OPTIONS_.operadora, maxRows);
-  addListValidation_(sheet, 4, ERB_OPTIONS_.tecnologia, maxRows);
-  addListValidation_(sheet, 5, ERB_OPTIONS_.status, maxRows);
-  addListValidation_(sheet, 9, ERB_OPTIONS_.uf, maxRows);
-  addListValidation_(sheet, 13, ERB_OPTIONS_.tipoEstrutura, maxRows);
+function applyListValidations_(sheet, maxRows) {
+  var configOptions = readConfigOptions_(getConfigSheet_());
+  for (var i = 0; i < ERB_LIST_VALIDATIONS_.length; i++) {
+    var validation = ERB_LIST_VALIDATIONS_[i];
+    var options = validation.configType ? configOptions[validation.configType] : validation.options;
+    addListValidation_(sheet, validation.column, options, maxRows);
+  }
+}
 
+function applyStatusFormatting_(sheet, maxRows, statuses) {
   try {
-    var statusRange = sheet.getRange(2, 5, maxRows - 1, 1);
-    var rules = [
-      SpreadsheetApp.newConditionalFormatRule()
-        .whenTextEqualTo('Ativa').setBackground('#defbe6').setFontColor('#0e6027').setRanges([statusRange]).build(),
-      SpreadsheetApp.newConditionalFormatRule()
-        .whenTextEqualTo('Em manutenção').setBackground('#fcf4d6').setFontColor('#684e00').setRanges([statusRange]).build(),
-      SpreadsheetApp.newConditionalFormatRule()
-        .whenTextEqualTo('Inativa').setBackground('#e0e0e0').setFontColor('#393939').setRanges([statusRange]).build(),
-      SpreadsheetApp.newConditionalFormatRule()
-        .whenTextEqualTo('Planejada').setBackground('#e8daff').setFontColor('#491d8b').setRanges([statusRange]).build()
-    ];
-    sheet.setConditionalFormatRules(rules);
+    var list = statuses || readConfigOptions_(getConfigSheet_()).status;
+    var statusRange = sheet.getRange(2, 6, maxRows - 1, 1);
+    var rules = [];
+    var fallbackIndex = 0;
+    // O Google Sheets aceita no máximo 20 regras de formatação condicional.
+    for (var i = 0; i < list.length && rules.length < 20; i++) {
+      var status = list[i];
+      var colors = ERB_STATUS_COLORS_[status];
+      if (!colors) {
+        colors = ERB_STATUS_FALLBACK_COLORS_[fallbackIndex % ERB_STATUS_FALLBACK_COLORS_.length];
+        fallbackIndex += 1;
+      }
+      rules.push(
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenTextEqualTo(status)
+          .setBackground(colors.background)
+          .setFontColor(colors.font)
+          .setRanges([statusRange])
+          .build()
+      );
+    }
+    if (rules.length > 0) {
+      sheet.setConditionalFormatRules(rules);
+    }
   } catch (err) {
     // Formatação condicional é apenas um recurso visual da planilha.
     console.warn('Não foi possível aplicar formatação condicional: ' + err);
@@ -456,10 +916,7 @@ function ensureRowCapacity_(sheet, requiredRow) {
   }
   var extraRows = Math.max(requiredRow - maxRows, 100);
   sheet.insertRowsAfter(maxRows, extraRows);
-  var textColumns = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 15, 16, 17, 18, 19];
-  for (var t = 0; t < textColumns.length; t++) {
-    sheet.getRange(maxRows + 1, textColumns[t], extraRows, 1).setNumberFormat('@');
-  }
+  applyTextFormats_(sheet, maxRows + 1, extraRows);
 }
 
 /* ========================================================================== */
@@ -488,31 +945,33 @@ function readAllErbs_(sheet) {
 function rowToRecord_(row) {
   return {
     id: toText_(row[0]),
-    nome: fromSheetText_(row[1]),
-    operadora: fromSheetText_(row[2]),
-    tecnologia: fromSheetText_(row[3]),
-    status: fromSheetText_(row[4]),
-    logradouro: fromSheetText_(row[5]),
-    numero: fromSheetText_(row[6]),
-    cidade: fromSheetText_(row[7]),
-    uf: fromSheetText_(row[8]),
-    cep: fromSheetText_(row[9]),
-    latitude: toNumberOrNull_(row[10]),
-    longitude: toNumberOrNull_(row[11]),
-    tipoEstrutura: fromSheetText_(row[12]),
-    altura: toNumberOrNull_(row[13]),
-    bandas: fromSheetText_(row[14]),
-    dataAtivacao: toDateOnlyText_(row[15]),
-    observacoes: fromSheetText_(row[16]),
-    criadoEm: toIsoText_(row[17]),
-    atualizadoEm: toIsoText_(row[18])
+    siteId: fromSheetText_(row[1]),
+    endId: fromSheetText_(row[2]),
+    operadora: fromSheetText_(row[3]),
+    tecnologia: fromSheetText_(row[4]),
+    status: fromSheetText_(row[5]),
+    logradouro: fromSheetText_(row[6]),
+    numero: fromSheetText_(row[7]),
+    cidade: fromSheetText_(row[8]),
+    uf: fromSheetText_(row[9]),
+    cep: fromSheetText_(row[10]),
+    latitude: toNumberOrNull_(row[11]),
+    longitude: toNumberOrNull_(row[12]),
+    tipoEstrutura: fromSheetText_(row[13]),
+    altura: toNumberOrNull_(row[14]),
+    bandas: fromSheetText_(row[15]),
+    dataAtivacao: toDateOnlyText_(row[16]),
+    observacoes: fromSheetText_(row[17]),
+    criadoEm: toIsoText_(row[18]),
+    atualizadoEm: toIsoText_(row[19])
   };
 }
 
 function recordToRow_(record) {
   return [
     record.id,
-    toSheetText_(record.nome),
+    toSheetText_(record.siteId),
+    toSheetText_(record.endId),
     toSheetText_(record.operadora),
     toSheetText_(record.tecnologia),
     toSheetText_(record.status),
@@ -635,7 +1094,8 @@ function requireId_(id) {
   return text;
 }
 
-function validateErbInput_(input) {
+function validateErbInput_(input, options) {
+  options = options || ERB_DEFAULT_OPTIONS_;
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new AppError_('VALIDATION_ERROR', 'Dados da ERB inválidos.', { _form: 'Dados da ERB inválidos.' });
   }
@@ -679,15 +1139,16 @@ function validateErbInput_(input) {
     return value;
   }
 
-  data.nome = readText('nome', 'Nome', { required: true, max: 100 });
-  data.operadora = readEnum('operadora', 'Operadora', ERB_OPTIONS_.operadora, true);
-  data.tecnologia = readEnum('tecnologia', 'Tecnologia', ERB_OPTIONS_.tecnologia, true);
-  data.status = readEnum('status', 'Status', ERB_OPTIONS_.status, true);
+  data.siteId = readText('siteId', 'Site ID', { required: true, max: 100 });
+  data.endId = readText('endId', 'End ID', { required: true, max: 100 });
+  data.operadora = readEnum('operadora', 'Operadora', options.operadora, true);
+  data.tecnologia = readEnum('tecnologia', 'Tecnologia', options.tecnologia, true);
+  data.status = readEnum('status', 'Status', options.status, true);
   data.logradouro = readText('logradouro', 'Logradouro', { required: true, max: 150 });
   data.numero = readText('numero', 'Número', { required: false, max: 20 });
   data.cidade = readText('cidade', 'Cidade', { required: true, max: 80 });
-  data.uf = readEnum('uf', 'UF', ERB_OPTIONS_.uf, true).toUpperCase();
-  data.tipoEstrutura = readEnum('tipoEstrutura', 'Tipo de estrutura', ERB_OPTIONS_.tipoEstrutura, true);
+  data.uf = readEnum('uf', 'UF', ERB_FIXED_OPTIONS_.uf, true).toUpperCase();
+  data.tipoEstrutura = readEnum('tipoEstrutura', 'Tipo de estrutura', ERB_FIXED_OPTIONS_.tipoEstrutura, true);
 
   // CEP: opcional; quando informado, precisa ter 8 dígitos.
   var cepRaw = readText('cep', 'CEP', { required: false, max: 20 });

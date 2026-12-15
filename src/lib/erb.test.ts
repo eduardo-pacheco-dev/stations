@@ -13,7 +13,9 @@ import {
 } from './erb';
 import type { ErbRecord } from '../types';
 
-function record(overrides: Partial<ErbRecord> & Pick<ErbRecord, 'id' | 'nome'>): ErbRecord {
+function record(
+  overrides: Partial<ErbRecord> & Pick<ErbRecord, 'id' | 'siteId' | 'endId'>
+): ErbRecord {
   return {
     operadora: 'Vivo',
     tecnologia: '5G NR',
@@ -36,10 +38,16 @@ function record(overrides: Partial<ErbRecord> & Pick<ErbRecord, 'id' | 'nome'>):
   };
 }
 
-const paulista = record({ id: 'ERB-0001', nome: 'ERB Paulista', atualizadoEm: '2026-12-10T12:00:00.000Z' });
+const paulista = record({
+  id: 'ERB-0001',
+  siteId: 'SPO-0001',
+  endId: 'END-0001',
+  atualizadoEm: '2026-12-10T12:00:00.000Z',
+});
 const se = record({
   id: 'ERB-0002',
-  nome: 'ERB Centro Histórico',
+  siteId: 'SPO-0002',
+  endId: 'END-0002',
   operadora: 'Claro',
   tecnologia: '4G LTE',
   status: 'Inativa',
@@ -51,7 +59,8 @@ const se = record({
 });
 const campinas = record({
   id: 'ERB-0003',
-  nome: 'ERB Campinas Shopping',
+  siteId: 'CPS-0003',
+  endId: 'END-0003',
   operadora: 'TIM',
   tecnologia: '5G NR',
   status: 'Em manutenção',
@@ -65,7 +74,8 @@ const campinas = record({
 });
 const curitiba = record({
   id: 'ERB-0004',
-  nome: 'ERB Batel',
+  siteId: 'CWB-0004',
+  endId: 'END-0004',
   operadora: 'Vivo',
   tecnologia: '4G LTE',
   status: 'Planejada',
@@ -78,7 +88,8 @@ const curitiba = record({
 });
 const salvador = record({
   id: 'ERB-0005',
-  nome: 'ERB Pelourinho',
+  siteId: 'SSA-0005',
+  endId: 'END-0005',
   operadora: 'Claro',
   tecnologia: '4G LTE',
   status: 'Ativa',
@@ -126,7 +137,16 @@ describe('filterErbs', () => {
       'ERB-0002',
       'ERB-0005',
     ]);
+    expect(filterErbs(all, { ...noFilters, busca: 'cps-0003' }).map((r) => r.id)).toEqual([
+      'ERB-0003',
+    ]);
+    expect(filterErbs(all, { ...noFilters, busca: 'end-0005' }).map((r) => r.id)).toEqual([
+      'ERB-0005',
+    ]);
     expect(filterErbs(all, { ...noFilters, busca: 'erb-0003' }).map((r) => r.id)).toEqual([
+      'ERB-0003',
+    ]);
+    expect(filterErbs(all, { ...noFilters, busca: 'end-0003 campinas' }).map((r) => r.id)).toEqual([
       'ERB-0003',
     ]);
     expect(filterErbs(all, { ...noFilters, busca: 'nao-existe' })).toEqual([]);
@@ -148,14 +168,27 @@ describe('filterErbs', () => {
 });
 
 describe('sortErbs', () => {
-  it('ordena por nome em pt-BR sem alterar o array original', () => {
+  it('ordena por Site ID e End ID sem alterar o array original', () => {
     const original = [...all];
-    const sorted = sortErbs(all, 'nome', 'ASC');
-    expect(sorted.map((r) => r.id)).toEqual([
-      'ERB-0004',
+    expect(sortErbs(all, 'siteId', 'ASC').map((r) => r.id)).toEqual([
       'ERB-0003',
+      'ERB-0004',
+      'ERB-0001',
+      'ERB-0002',
+      'ERB-0005',
+    ]);
+    expect(sortErbs(all, 'siteId', 'DESC').map((r) => r.id)).toEqual([
+      'ERB-0005',
       'ERB-0002',
       'ERB-0001',
+      'ERB-0004',
+      'ERB-0003',
+    ]);
+    expect(sortErbs(all, 'endId', 'ASC').map((r) => r.id)).toEqual([
+      'ERB-0001',
+      'ERB-0002',
+      'ERB-0003',
+      'ERB-0004',
       'ERB-0005',
     ]);
     expect(all).toEqual(original);

@@ -5,6 +5,7 @@ import type {
   ErbSummary,
   SortDirection,
 } from '../types';
+import { formatDecimalDegrees } from './coordinates';
 
 const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 
@@ -60,7 +61,8 @@ export function filterErbs(records: ErbRecord[], filters: ErbFilters): ErbRecord
     const searchable = normalizeText(
       [
         record.id,
-        record.nome,
+        record.siteId,
+        record.endId,
         record.operadora,
         record.tecnologia,
         record.status,
@@ -79,8 +81,20 @@ export function filterErbs(records: ErbRecord[], filters: ErbFilters): ErbRecord
 
 function compareByKey(a: ErbRecord, b: ErbRecord, key: ErbSortKey): number {
   switch (key) {
-    case 'status':
-      return (STATUS_ORDER[a.status] ?? 99) - (STATUS_ORDER[b.status] ?? 99);
+    case 'status': {
+      const orderA = STATUS_ORDER[a.status];
+      const orderB = STATUS_ORDER[b.status];
+      if (orderA !== undefined && orderB !== undefined) {
+        return orderA - orderB;
+      }
+      if (orderA !== undefined) {
+        return -1;
+      }
+      if (orderB !== undefined) {
+        return 1;
+      }
+      return collator.compare(a.status, b.status);
+    }
     case 'atualizadoEm':
     case 'id':
       return collator.compare(a[key], b[key]);
@@ -166,7 +180,7 @@ export function formatCoordinate(value: number | null): string {
   if (value === null || !Number.isFinite(value)) {
     return '—';
   }
-  return `${value.toFixed(6).replace('.', ',')}°`;
+  return formatDecimalDegrees(value);
 }
 
 export function formatHeight(value: number | null): string {

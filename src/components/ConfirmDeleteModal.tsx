@@ -71,8 +71,10 @@ export function ConfirmDeleteModal({ record, onClose, onDeleted }: ConfirmDelete
       )}
 
       <p className="erb-delete__text">
-        Você está prestes a excluir permanentemente a estação{' '}
-        <strong>{record.id}</strong> — <strong>{record.nome}</strong>.
+        Você está prestes a excluir permanentemente a estação com{' '}
+        <strong>Site ID {record.siteId || 'não informado'}</strong> e{' '}
+        <strong>End ID {record.endId || 'não informado'}</strong> (código interno{' '}
+        <strong>{record.id}</strong>).
       </p>
       <p className="erb-delete__text erb-delete__text--secondary">
         O registro será removido da planilha do Google Sheets e não poderá ser recuperado.
